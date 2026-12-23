@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centipede</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1915; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #ui {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 20px 24px;
+    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between;
+    font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; color: #b5ad9b;
+    transition: opacity .6s; pointer-events: none;
+  }
+  #ui.idle:not(:focus-within) { opacity: 0; }
+  #ui p { margin: 0; }
+  #ui div { display: flex; gap: 8px; }
+  button {
+    pointer-events: auto; font: inherit; color: #e2dac8; background: #2a2721;
+    border: 1px solid #4a453b; border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  #ui.idle:not(:focus-within) button { pointer-events: none; }
+  button:hover { background: #38342c; }
+  button:focus-visible { outline: 2px solid #e2dac8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="An armoured centipede prowling dark ground, hunting small insects and the cursor"></canvas>
+<div id="ui">
+  <p>Move to lure it. Click to drop prey. Whip the cursor past it to threaten it.</p>
+  <div>
+    <button id="pause" type="button">Pause</button>
+    <button id="full" type="button">Full screen</button>
+  </div>
+</div>
+<script>
+'use strict';
+(() => {
+const { sin, cos, atan2, hypot, min, max, abs, PI, random, floor } = Math;
+const TAU = PI * 2;
+
+// Creature proportions, in world units (the view is scaled to the window).
+const SEGMENTS = 21, GAP = 17, STRIDE = 48, LENGTH = SEGMENTS * GAP;
+const COLOR = { plate: '#d9d1bf', flank: '#b3a994', leg: '#9d937f', seam: '#1b1915', groove: '#a0967f',
+                shadow: '#0e0d0b', tip: '#b8342f', eye: '#15130f', prey: '#857a5f' };
+
+const canvas = document.getElementById('stage'), g = canvas.getContext('2d');
+const ground = document.createElement('canvas');
+let W = 0, H = 0, view = 1, dpr = 1;
+
+// ---------- helpers ----------
+const lerp = (a, b, t) => a + (b - a) * t;
+const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+const clamp = (v, a, b) => max(a, min(b, v));
+const wrap = a => atan2(sin(a), cos(a));
+const ease = (v, to, rate, dt) => v + (to - v) * min(1, rate * dt);
+const smooth = t => t * t * (3 - 2 * t);
+const loc = (p, f, n) => [p.x + cos(p.a) * f - sin(p.a) * n, p.y + sin(p.a) * f + cos(p.a) * n];
+const dist = (a, b) => hypot(a.x - b.x, a.y - b.y);
+const girth = i => (12.5 - max(0, i - 11) * .55) * (i % 2 ? 1 : .86);
+
+// ---------- world state ----------
+let time = 0;
+const head = { x: 0, y: 0, a: 0 };
+let trail = [], pose = [], feet = [], marks = [], scraps = [], prey = [];
+let speed = 0, odometer = 0, reversing = false;
+let jaw = .3, raise = 0, tuck = 0;              // eased body language
+let state = 'prowl', stateT = 0, cooldown = 0, target = null, held = null;
+let meals = 0, awake = 0, spawnT = 4, coil = null, strikeA = 0, struck = false;
+const mouse = { x: 0, y: 0, v: 0, seen: -99 };
+
+function enter(s) { state = s; stateT = 0; }
+
+function resize() {
+  const w = innerWidth, h = innerHeight, oldW = W, oldH = H;
+  dpr = min(devicePixelRatio || 1, 2);
+  view = clamp(min(w, h) / 620, .7, 1.7);
+  W = w / view; H = h / view;
+  canvas.width = ground.width = Math.round(w * dpr);
+  canvas.height = ground.height = Math.round(h * dpr);
+  paintGround();
+  // Keep everything in the same relative place when the window changes.
+  if (oldW) {
+    const dx = (W - oldW) / 2, dy = (H - oldH) / 2;
+    head.x += dx; head.y += dy;
+    trail.forEach(p => { p[0] += dx; p[1] += dy; });
+    feet.forEach(f => { if (f) for (const p of [f.p, f.l]) { p[0] += dx; p[1] += dy; } });
+    for (const o of [...prey, ...marks, ...scraps]) { o.x += dx; o.y += dy; }
+    if (coil) { coil.x += dx; coil.y += dy; }
+    buildPose();
+  }
+}
+
+function paintGround() {
+  const c = ground.getContext('2d');
+  c.setTransform(dpr * view, 0, 0, dpr * view, 0, 0);
+  c.fillStyle = '#1b1915'; c.fillRect(0, 0, W, H);
+  const n = W * H / 260;
+  for (let i = 0; i < n; i++) {
+    const s = random() ** 5 * 5 + .5;
+    c.fillStyle = random() < .5 ? '#24211b' : '#13120f';
+    c.beginPath(); c.ellipse(random() * W, random() * H, s, s * .7, random() * PI, 0, TAU); c.fill();
+  }
+}
+
+// ---------- body ----------
+function buildPose() {
+  const q = [[head.x, head.y]];
+  let need = GAP, acc = 0, a = q[0];
+  for (let j = 0; j < trail.length && q.length <= SEGMENTS; j++) {
+    const b = trail[j], l = hypot(b[0] - a[0], b[1] - a[1]);
+    while (l > 0 && acc + l >= need && q.length <= SEGMENTS) { q.push(mix(a, b, (need - acc) / l)); need += GAP; }
+    acc += l; a = b;
+  }
+  while (q.length <= SEGMENTS) q.push(q[q.length - 1].slice());
+  pose = [];
+  for (let i = 0; i < SEGMENTS; i++) {
+    const f = q[max(0, i - 1)], b = q[i + 1];
+    pose.push({ x: q[i][0], y: q[i][1], a: i ? atan2(f[1] - b[1], f[0] - b[0]) : head.a });
+  }
+}
+
+function record() {
+  const l = trail[0];
+  if (!l || hypot(head.x - l[0], head.y - l[1]) >= 2) {
+    trail.unshift([head.x, head.y]);
+    if (trail.length > 700) trail.pop();
+  }
+}
+
+function forward(d) {
+  head.x = clamp(head.x + cos(head.a) * d, 12, W - 12); head.y = clamp(head.y + sin(head.a) * d, 12, H - 12);
+  odometer += d; reversing = false; record();
+}
+
+// Backing up retraces the body's own path.
+function backward(d) {
+  odometer += d; reversing = true;
+  while (d > 0 && trail.length > LENGTH / 2 + 20) {
+    const p = trail[0], l = hypot(p[0] - head.x, p[1] - head.y);
+    if (l > d) { head.x += (p[0] - head.x) / l * d; head.y += (p[1] - head.y) / l * d; return; }
+    head.x = p[0]; head.y = p[1]; d -= l; trail.shift();
+  }
+}
+
+function walkLegs() {
+  for (let i = 1; i < SEGMENTS - 1; i++) for (let k = 0; k < 2; k++) {
+    const side = k ? 1 : -1, id = i * 2 + k, p = pose[i];
+    const reach = lerp(43 - abs(i - 9) * .9, 19, tuck);
+    const home = loc(p, (15 - i * 2.1) * (1 - tuck * .4), side * reach);
+    const f = feet[id] || (feet[id] = { p: home, l: home, up: false });
+    const q = odometer / STRIDE + i * .13 + k * .5, phase = q - floor(q);
+    if (phase > .58) {
+      if (!f.up) { f.up = true; f.l = f.p; }
+      const lead = (reversing ? -14 : 14) * (1 - tuck * .5);
+      f.p = mix(f.l, [home[0] + cos(p.a) * lead, home[1] + sin(p.a) * lead], smooth((phase - .58) / .42));
+    } else if (f.up) {
+      f.up = false;
+      marks.push({ x: f.p[0], y: f.p[1], t: time });
+      if (marks.length > 900) marks.shift();
+    }
+    if (hypot(f.p[0] - home[0], f.p[1] - home[1]) > lerp(42, 24, tuck)) f.p = mix(f.p, home, .25);
+  }
+}
+
+// ---------- mind ----------
+function steer(goal, turn, dt) {
+  const da = wrap(atan2(goal.y - head.y, goal.x - head.x) - head.a);
+  head.a += clamp(da * dt * 5, -turn * dt, turn * dt);
+  return da;
+}
+
+// Turning on the spot: only as far as the neck bends, so the body never folds.
+function twist(goal, turn, dt) {
+  steer(goal, turn, dt);
+  head.a = pose[1].a + clamp(wrap(head.a - pose[1].a), -.55, .55);
+}
+
+function chase(goal, dt, fast) {
+  const d = dist(goal, head);
+  const da = wrap(atan2(goal.y - head.y, goal.x - head.x) - head.a);
+  speed = ease(speed, d > 170 ? fast : 55, 6, dt);
+  // Inside the turning circle: walk on and come round again instead of orbiting.
+  if (!(d < 105 && abs(da) > 1)) steer(goal, speed / 48, dt);
+  forward(speed * dt);
+  return d < 92 && abs(da) < .4;
+}
+
+const wanderGoal = () => ({ x: W / 2 + W * .37 * sin(time * .31), y: H / 2 + H * .33 * sin(time * .53 + 1) });
+
+const onStage = p => p.x > 45 && p.x < W - 45 && p.y > 45 && p.y < H - 45;
+
+function pickTarget() {
+  const lure = time - mouse.seen < 2.5 && dist(mouse, head) < 420 ? mouse : null;
+  let best = null;
+  if (meals < 3) for (const p of prey) if (onStage(p) && dist(p, head) < 480 && (!best || dist(p, head) < dist(best, head))) best = p;
+  if (lure && best) return dist(best, head) < dist(lure, head) + 120 ? best : lure;
+  return best || lure;
+}
+
+function startCoil() {
+  const toMid = wrap(atan2(H / 2 - head.y, W / 2 - head.x) - head.a), z = toMid > 0 ? 1 : -1;
+  const [x, y] = loc(head, 0, z * 66);
+  coil = { x, y, z, start: atan2(head.y - y, head.x - x), turn: 0, gone: 0 };
+  enter('coil');
+}
+
+function threatened() {
+  if (mouse.v < 1100 || time - mouse.seen > .1) return false;
+  return pose.some(p => dist(p, mouse) < 85);
+}
+
+function think(dt) {
+  stateT += dt; cooldown -= dt; awake += dt;
+  let wantJaw = .3 + .15 * sin(time * 2.5), wantRaise = 0, wantTuck = 0;
+
+  if (threatened() && !['threat', 'strike', 'feed'].includes(state)) enter('threat');
+
+  switch (state) {
+    case 'prowl': {
+      const m = time % 7, pace = m < .9 ? 0 : m < 5.8 ? 58 : 175;
+      speed = ease(speed, pace, pace > speed ? 6 : 10, dt);
+      steer(wanderGoal(), speed / 52 + .02, dt);
+      forward(speed * dt);
+      if (!pace) wantJaw = .7;
+      const roomy = head.x > 130 && head.x < W - 130 && head.y > 130 && head.y < H - 130;
+      if ((meals >= 3 || awake > 50) && time - mouse.seen > 3 && roomy) startCoil();
+      else if (cooldown < 0 && (target = pickTarget())) enter('hunt');
+      break;
+    }
+    case 'hunt': {
+      target = pickTarget();
+      if (!target) { enter('prowl'); break; }
+      wantJaw = .55;
+      if (chase(target, dt, 135)) {
+        enter('aim');
+        // Sometimes the prey senses it and bolts.
+        if (target !== mouse && random() < .4) { target.run = .8; target.a = head.a + (random() - .5) * 2.4; }
+      }
+      break;
+    }
+    case 'aim': {                               // the stillness before it strikes
+      speed = 0; wantJaw = 1; wantRaise = .35;
+      twist(target, 3.2, dt);
+      if (dist(target, head) > 135) enter('hunt');
+      else if (stateT > .38) { strikeA = head.a; struck = false; enter('strike'); }
+      break;
+    }
+    case 'strike': {
+      head.a = strikeA; speed = 640; wantJaw = 1;
+      forward(speed * dt);
+      const [mx, my] = loc(head, 30, 0), mouth = { x: mx, y: my };
+      const bite = prey.find(p => dist(p, mouth) < 24);
+      if (bite) {
+        prey.splice(prey.indexOf(bite), 1); held = { ...bite, left: 1 };
+        speed = 0; jaw = .15; enter('feed');
+      } else if ((target === mouse && dist(mouse, mouth) < 16) || stateT > .15) {
+        struck = target === mouse; speed = 0; jaw = 0; cooldown = struck ? 1.4 : .4; enter('recoil');
+      }
+      break;
+    }
+    case 'recoil': {
+      wantJaw = .1; wantRaise = struck ? .6 : 0;
+      speed = 0;
+      backward((struck ? 190 : 70) * max(0, 1 - stateT / .45) * dt);
+      if (stateT > .6) enter('prowl');
+      break;
+    }
+    case 'feed': {
+      speed = 0; wantJaw = .12 + .14 * abs(sin(time * 9));
+      held.left -= dt / 2.6;
+      if (random() < dt * 5) {
+        const [x, y] = loc(head, 32, (random() - .5) * 16);
+        scraps.push({ x, y, a: random() * TAU, t: time });
+      }
+      if (held.left <= 0) { held = null; meals++; cooldown = 1; enter('prowl'); }
+      break;
+    }
+    case 'threat': {                            // backs off, tail prongs up, claws wide
+      wantJaw = 1; wantRaise = 1; speed = 0; coil = null;
+      if (stateT < .3) backward(130 * dt);
+      else twist(mouse, 1.2, dt);
+      if (threatened()) stateT = min(stateT, .5);
+      if (stateT > 2.6) { awake = 0; meals = min(meals, 2); cooldown = .3; enter('prowl'); }
+      break;
+    }
+    case 'coil': {
+      wantTuck = 1; wantJaw = .1;
+      const r = max(24, 66 - 38 * coil.turn / TAU);
+      speed = ease(speed, 62, 4, dt);
+      coil.turn += speed * dt / r; coil.gone += speed * dt;
+      const a = coil.start + coil.z * coil.turn, r2 = max(24, 66 - 38 * coil.turn / TAU);
+      const x = coil.x + cos(a) * r2, y = coil.y + sin(a) * r2;
+      if (hypot(x - head.x, y - head.y) > .01) head.a = atan2(y - head.y, x - head.x);
+      odometer += speed * dt; reversing = false;
+      head.x = x; head.y = y; record();
+      if (coil.gone > LENGTH * .97) { speed = 0; enter('sleep'); }
+      break;
+    }
+    case 'sleep': {
+      wantTuck = 1; wantJaw = .04;
+      const poked = time - mouse.seen < .1 && dist(mouse, coil) < 95;
+      if (poked) enter('threat');
+      else if (stateT > 14) { coil = null; meals = 0; awake = 0; enter('prowl'); }
+      break;
+    }
+  }
+  jaw = ease(jaw, wantJaw, 14, dt);
+  raise = ease(raise, wantRaise, wantRaise > raise ? 9 : 2.5, dt);
+  tuck = ease(tuck, wantTuck, 2.2, dt);
+}
+
+// ---------- prey ----------
+function addPrey(x, y) {
+  prey.push({ x, y, a: random() * TAU, v: 0, t: random() * 2, run: 0, gait: 0 });
+  if (prey.length > 14) prey.shift();
+}
+
+function movePrey(dt) {
+  if ((spawnT -= dt) < 0) {
+    spawnT = 5 + random() * 5;
+    if (prey.length < 4) random() < .5 ? addPrey(random() < .5 ? -10 : W + 10, random() * H) : addPrey(random() * W, random() < .5 ? -10 : H + 10);
+  }
+  for (const p of prey) {
+    p.t -= dt; p.run -= dt;
+    if (dist(p, head) < 95 && speed > 70 && p.run < 0) { p.run = .7; p.a = atan2(p.y - head.y, p.x - head.x) + (random() - .5); }
+    if (p.t < 0) { p.t = .5 + random() * 2; p.v = random() < .45 ? 0 : 14 + random() * 26; p.a += (random() - .5) * 1.8; }
+    if (p.x < 40 || p.x > W - 40 || p.y < 40 || p.y > H - 40) {
+      p.a += wrap(atan2(H / 2 - p.y, W / 2 - p.x) - p.a) * min(1, dt * 5); p.v = max(p.v, 24);
+    }
+    const v = p.run > 0 ? 125 : p.v;
+    p.x += cos(p.a) * v * dt; p.y += sin(p.a) * v * dt; p.gait += v * dt;
+  }
+}
+
+function step(dt) {
+  time += dt;
+  mouse.v *= Math.exp(-dt * 9);
+  think(dt); buildPose(); walkLegs(); movePrey(dt);
+}
+
+// ---------- drawing ----------
+function trace(v) { g.beginPath(); v.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); }
+function poly(v, col) { trace(v); g.fillStyle = col; g.fill(); }
+function line(a, b, w, col) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
+function taper(pts, w0, w1, col) {
+  const L = [], R = [], n = pts.length;
+  pts.forEach((p, i) => {
+    const a = pts[max(0, i - 1)], b = pts[min(n - 1, i + 1)], l = hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const w = lerp(w0, w1, i / (n - 1)) / 2, nx = -(b[1] - a[1]) / l * w, ny = (b[0] - a[0]) / l * w;
+    L.push([p[0] + nx, p[1] + ny]); R.unshift([p[0] - nx, p[1] - ny]);
+  });
+  poly(L.concat(R), col);
+}
+function curve(a, b, c, d, n) {
+  const r = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    r.push([0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]));
+  }
+  return r;
+}
+
+function drawProngs(sh) {
+  const t = pose[SEGMENTS - 1], leg = sh || COLOR.plate, shake = raise > .5 ? sin(time * 48) * 1.6 * raise : 0;
+  for (const z of [-1, 1]) {
+    const o = 5 * sin(time * 1.7 + z * .6) * (1 - tuck) + raise * 17 - tuck * 8 + shake, k = 1 + raise * .1 - tuck * .15;
+    const b = curve(loc(t, -2, z * 5), loc(t, -26 * k, z * (25 + o)), loc(t, -60 * k, z * (30 + o)), loc(t, -92 * k, z * (11 + o * 1.5)), 16);
+    for (const i of [4, 7, 10]) {
+      const p = b[i], q = b[i + 1], l = hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / l, uy = (q[1] - p[1]) / l;
+      poly([[p[0] - ux * 3, p[1] - uy * 3], [p[0] + ux * 3, p[1] + uy * 3], [p[0] + ux * 7 + uy * z * 9, p[1] + uy * 7 - ux * z * 9]], leg);
+    }
+    taper(b, 8, .5, leg);
+    if (!sh) taper(b.slice(14), 1.8, .4, COLOR.tip);
+  }
+}
+
+function drawLegs(sh) {
+  const col = sh || COLOR.leg;
+  for (let i = SEGMENTS - 2; i > 0; i--) for (let k = 0; k < 2; k++) {
+    const p = pose[i], a = loc(p, 0, (k ? 1 : -1) * girth(i) * .7), f = feet[i * 2 + k].p, fx = cos(p.a), fy = sin(p.a);
+    const m1 = mix(a, f, .36), m2 = mix(a, f, .7), j1 = [m1[0] + fx * 10, m1[1] + fy * 10], j2 = [m2[0] + fx * 8, m2[1] + fy * 8];
+    taper([a, j1], 5, 3.6, col); taper([j1, j2], 3.8, 2.4, col); taper([j2, f], 2.6, .3, col);
+  }
+}
+
+function drawAntennae(sh) {
+  const h = pose[0], calm = state === 'sleep' ? .15 : 1;
+  for (const z of [-1, 1]) {
+    const s = (9 * sin(time * 3.1 + z) + 4 * sin(time * 7.3 + z * 2)) * calm, in_ = tuck * 30;
+    taper(curve(loc(h, 14, z * 6), loc(h, 42 - tuck * 14, z * 14), loc(h, 68 - in_, z * (44 + s - tuck * 12)), loc(h, 84 + s * .5 - in_ * 2.2, z * (72 + s * 1.6 - in_ * 1.2)), 22), 3.4, .5, sh || COLOR.leg);
+  }
+}
+
+function drawPlate(v, sh) {
+  if (sh) return poly(v, sh);
+  trace(v); g.lineWidth = 3.2; g.strokeStyle = COLOR.seam; g.stroke();
+  g.fillStyle = COLOR.plate; g.fill();
+}
+
+function drawBody(sh) {
+  for (let i = SEGMENTS - 1; i > 0; i--) {
+    const p = pose[i], q = girth(i) * (1 + (state === 'sleep' ? .035 * sin(time * 1.8 - i * .25) : 0));
+    drawPlate([loc(p, 9, -q * .62), loc(p, 10, 0), loc(p, 9, q * .62), loc(p, 3, q), loc(p, -12, q * 1.12), loc(p, -7, q * .55),
+      loc(p, -9, 0), loc(p, -7, -q * .55), loc(p, -12, -q * 1.12), loc(p, 3, -q)], sh);
+    if (!sh) for (const z of [-1, 1]) {
+      poly([loc(p, 9, z * q * .62), loc(p, 3, z * q), loc(p, -12, z * q * 1.12), loc(p, -7, z * q * .66)], COLOR.flank);
+      line(loc(p, 7, z * q * .3), loc(p, -7, z * q * .36), .8, COLOR.groove);
+    }
+  }
+}
+
+function drawClaws(sh) {
+  const h = pose[0];
+  for (const z of [-1, 1]) {
+    const b = curve(loc(h, -3, z * 12), loc(h, 9, z * (29 + jaw * 7)), loc(h, 28, z * (24 + jaw * 11)), loc(h, 36, z * (1.5 + jaw * 13)), 14);
+    taper(b, 10, .4, sh || COLOR.flank);
+    if (!sh) taper(b.slice(11), 2.6, .3, COLOR.tip);
+  }
+}
+
+function drawHead(sh) {
+  const h = pose[0];
+  drawPlate([loc(h, 20, -5), loc(h, 17, 0), loc(h, 20, 5), loc(h, 11, 12.5), loc(h, -2, 16), loc(h, -12, 10), loc(h, -10, 0),
+    loc(h, -12, -10), loc(h, -2, -16), loc(h, 11, -12.5)], sh);
+  if (sh) return;
+  line(loc(h, 13, 0), loc(h, -8, 0), .8, COLOR.groove);
+  // Four simple eyes on each side, as in Scolopendra.
+  for (const z of [-1, 1]) for (const [f, n, r] of [[11.5, 8.2, 1.35], [8.2, 11.3, 1.35], [7.4, 7.6, 1.25], [4, 10.6, 1.6]]) {
+    const p = loc(h, f, z * n);
+    g.fillStyle = COLOR.eye; g.beginPath(); g.arc(p[0], p[1], r, 0, TAU); g.fill();
+    g.fillStyle = COLOR.plate; g.beginPath(); g.arc(p[0] - .4, p[1] - .45, .35, 0, TAU); g.fill();
+  }
+}
+
+function drawPrey(p, scale, wriggle) {
+  const o = { x: p.x, y: p.y, a: p.a }, s = scale;
+  for (const [dx, col, leg] of [[2, COLOR.shadow, COLOR.shadow], [0, COLOR.prey, COLOR.prey]]) {
+    const q = { x: o.x + dx, y: o.y + dx * 1.4, a: o.a };
+    for (const z of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const w = sin((wriggle ? time * 40 : p.gait * .8) + i * 2.1 + (z > 0 ? PI : 0)) * 1.8;
+        line(loc(q, (2.5 - i * 2.8) * s, z * 2 * s), loc(q, (4 - i * 4 + w) * s, z * 7.5 * s), .9 * s, leg);
+      }
+      line(loc(q, 6 * s, z * s), loc(q, 12 * s, z * (4 + sin(time * 6 + z)) * s), .6 * s, leg);
+    }
+    poly([loc(q, 7 * s, 0), loc(q, 4 * s, 2.6 * s), loc(q, -3 * s, 3.4 * s), loc(q, -8 * s, 0), loc(q, -3 * s, -3.4 * s), loc(q, 4 * s, -2.6 * s)], col);
+  }
+}
+
+function shifted(dx, dy, f) { g.save(); g.translate(dx, dy); f(); g.restore(); }
+
+function draw() {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(ground, 0, 0);
+  g.setTransform(dpr * view, 0, 0, dpr * view, 0, 0);
+
+  marks = marks.filter(m => time - m.t < 9);
+  for (const m of marks) { g.globalAlpha = .7 * (1 - (time - m.t) / 9); g.fillStyle = '#0c0b09'; g.fillRect(m.x - 1.1, m.y - 1.1, 2.2, 2.2); }
+  scraps = scraps.filter(s => time - s.t < 20);
+  for (const s of scraps) { g.globalAlpha = min(1, (20 - time + s.t) / 5); line([s.x, s.y], [s.x + cos(s.a) * 5, s.y + sin(s.a) * 5], .9, COLOR.prey); }
+  g.globalAlpha = 1;
+
+  prey.forEach(p => drawPrey(p, 1, false));
+
+  const S = COLOR.shadow;
+  shifted(3 + raise * 10, 5 + raise * 15, () => drawProngs(S));
+  shifted(2, 3, () => drawLegs(S));
+  shifted(4, 7, () => { drawAntennae(S); drawBody(S); drawClaws(S); drawHead(S); });
+
+  drawLegs(); if (raise < .2) drawProngs();
+  drawAntennae(); drawBody();
+  if (raise >= .2) drawProngs();                // lifted over the last plates
+  if (held) {
+    const [x, y] = loc(pose[0], 30, 0);
+    drawPrey({ x, y, a: head.a + PI / 2 + sin(time * 13) * .15, gait: 0 }, max(.15, held.left), true);
+  }
+  drawClaws(); drawHead();
+}
+
+// ---------- input ----------
+const ui = document.getElementById('ui'), pauseBtn = document.getElementById('pause'), fullBtn = document.getElementById('full');
+let idleT = 0;
+function wakeUi() { ui.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => ui.classList.add('idle'), 4500); }
+
+canvas.addEventListener('pointermove', e => {
+  wakeUi();
+  if (e.pointerType === 'touch') return;
+  const now = performance.now(), x = e.clientX / view, y = e.clientY / view, dt = max(8, now - (mouse.at || 0)) / 1000;
+  if (dt < .1) mouse.v = max(mouse.v, hypot(x - mouse.x, y - mouse.y) / dt);
+  mouse.x = x; mouse.y = y; mouse.at = now; mouse.seen = time;
+});
+canvas.addEventListener('pointerleave', () => { mouse.seen = -99; });
+canvas.addEventListener('pointerdown', e => { wakeUi(); addPrey(e.clientX / view, e.clientY / view); if (!running) draw(); });
+
+let running = !matchMedia('(prefers-reduced-motion: reduce)').matches, last = 0;
+function frame(now) {
+  if (!running) return;
+  const dt = clamp((now - last) / 1000, 0, .05); last = now;
+  step(dt / 2); step(dt / 2); draw();
+  requestAnimationFrame(frame);
+}
+function setRunning(on) {
+  if (on && !running) { last = performance.now(); requestAnimationFrame(frame); }
+  running = on; pauseBtn.textContent = on ? 'Pause' : 'Play';
+}
+pauseBtn.onclick = () => setRunning(!running);
+if (!document.documentElement.requestFullscreen) fullBtn.hidden = true;
+fullBtn.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+document.addEventListener('fullscreenchange', () => { fullBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); setRunning(!running); }
+  if (e.key === 'f') fullBtn.click();
+});
+addEventListener('resize', () => { resize(); if (!running) draw(); });
+
+// ---------- start ----------
+resize();
+head.x = W * .3; head.y = H * .5;
+for (let i = 0; i < 400; i++) trail.push([head.x - i * 2, head.y]);
+buildPose();
+cooldown = 9;
+for (let i = 0; i < 480; i++) step(1 / 60);     // walk in before the first frame
+cooldown = 1;
+while (prey.length < 3) addPrey(W * (.2 + random() * .6), H * (.2 + random() * .6));
+draw(); wakeUi();
+pauseBtn.textContent = running ? 'Pause' : 'Play';
+if (running) { last = performance.now(); requestAnimationFrame(frame); }
+
+// Console / test hook: centipede.state, centipede.advance(seconds), centipede.sleep()
+window.centipede = {
+  get state() { return state; },
+  get info() { return { state, bend: max(...pose.slice(2).map((p, i) => abs(wrap(p.a - pose[i + 1].a)))), meals, prey: prey.length, head: { ...head }, W, H, view }; },
+  advance(s, watch) { for (let t = 0; t < s; t += 1 / 120) { step(1 / 120); if (watch) watch(state); } draw(); },
+  sleep() { meals = 3; mouse.seen = -99; },
+};
+})();
+</script>
+</body>
+</html>

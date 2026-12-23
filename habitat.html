@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test habitat</title>
+<style>
+  body { margin: 0; font: 16px/1.6 Georgia, serif; color: #2b2a27; background: #f4f1ea; }
+  header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #ccc5b6; padding: 14px 32px; display: flex; gap: 20px; align-items: center; z-index: 5; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 32px 0; }
+  .card { background: #fff; border: 1px solid #d8d1c1; border-radius: 10px; padding: 18px; }
+  .tight { display: flex; gap: 10px; margin: 40px 0; }
+  .tight div { flex: 1; height: 260px; background: #b9c4b1; }
+  .pic { display: block; width: 100%; height: 150px; }
+  button, input { font: inherit; padding: 8px 14px; }
+  table { border-collapse: collapse; width: 100%; } td { border: 1px solid #bbb29f; padding: 8px 12px; }
+  footer { background: #26241f; color: #cfc7b5; padding: 60px 32px 220px; }
+</style>
+</head>
+<body>
+<header><b>Test habitat</b><a href="#a">Cards</a><a href="#b">Gaps</a><button>Sign in</button></header>
+<main>
+  <h1>A page for a centipede to walk on</h1>
+  <p>Centipedes live under stones, bark and leaves; they lose water quickly, so they come out at night. This paragraph is leaf litter: low, rough and full of small marks.</p>
+  <p>They feel their way with two long antennae. "Is this a wall?" it asks, and turns; the edge continues, and so does the animal.</p>
+  <div class="grid" id="a">
+    <div class="card"><svg class="pic"><rect width="100%" height="100%" fill="#8aa0a8"/></svg><h3>First stone</h3><p>Some short text, then a button.</p><button>Open</button></div>
+    <div class="card"><h3>Second stone</h3><p>A longer card, with more words in it, and a field to fill.</p><input placeholder="Your name"></div>
+    <div class="card"><svg class="pic"><rect width="100%" height="100%" fill="#a88f7c"/></svg><h3>Third stone</h3><p>Another picture; another shelter.</p></div>
+  </div>
+  <div class="tight" id="b"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+  <table><tr><td>Legs</td><td>42</td></tr><tr><td>Eyes</td><td>8</td></tr><tr><td>Fear</td><td>Light!</td></tr></table>
+  <p>The end of the page is darker, and damp.</p>
+</main>
+<footer><p>Soil, roots, shade.</p></footer>
+<script src="extension/terrain.js"></script><script src="extension/body.js"></script><script src="extension/reflex.js"></script>
+<script src="extension/draw.js"></script><script src="extension/main.js"></script>
+<script>__centipede.release();</script>
+</body>
+</html>
