@@ -21,7 +21,7 @@ class Scent {
     this.gx = this.gy = NaN; this.clock = 0;
     this.marks = []; this.cache = new WeakMap(); this.job = null; this.last = -1e9;
     this.eaten = new Set(); this.roots = new Set();
-    this.sheet = null;
+    this.sheet = null; this.words = []; this.lines = [];   // words: where text lies, and how densely
     if (globalThis.Highlight && CSS.highlights) {
       this.gone = new Highlight(); this.bitten = new Highlight();
       CSS.highlights.set('centipede-eaten', this.gone); CSS.highlights.set('centipede-bitten', this.bitten);
@@ -39,12 +39,12 @@ class Scent {
 
   // ---------- finding the marks, a little each frame ----------
   update(now, x, y) {
-    if (!this.job && now - this.last > 900) { this.last = now; this.found = []; this.job = this.search(x, y); }
+    if (!this.job && now - this.last > 900) { this.last = now; this.found = []; this.lines = []; this.job = this.search(x, y); }
     if (!this.job) return;
     const until = performance.now() + (this.marks.length ? 2 : 25);
     let r;
     do r = this.job.next(); while (!r.done && performance.now() < until);
-    if (r.done) { this.marks = this.found; this.job = null; }
+    if (r.done) { this.marks = this.found; this.words = this.lines; this.job = null; }
   }
 
   * search(x, y) {
@@ -54,6 +54,9 @@ class Scent {
       if (T.fixed || !T.el.isConnected || T.el.isContentEditable) continue;
       const b = T.el.getBoundingClientRect(), ox = t.ox(), oy = t.oy();
       if (!b.width || (b.right + ox) / SCALE < x - reach || (b.left + ox) / SCALE > x + reach || (b.bottom + oy) / SCALE < y - reach || (b.top + oy) / SCALE > y + reach) continue;
+      let chars = 0;
+      for (let n = T.el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) chars += n.data.trim().length;
+      this.lines.push({ x: (b.left + ox) / SCALE, y: (b.top + oy) / SCALE, r: (b.right + ox) / SCALE, b: (b.bottom + oy) / SCALE, d: min(1, chars * 190 / (b.width * b.height + 1)) });
       for (let n = T.el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3) continue;
         let c = this.cache.get(n);
@@ -124,9 +127,11 @@ class Scent {
 
   // Smell at one point, between cells.
   at(x, y) {
-    const u = x / CELL - this.gx - .5, v = y / CELL - this.gy - .5, i = floor(u), j = floor(v), f = u - i, g = v - j, n = SIZE;
-    if (!(i >= 0 && j >= 0 && i < n - 1 && j < n - 1)) return 0;
-    const a = this.air, k = j * n + i;
+    return Scent.sample(this.air, x / CELL - this.gx - .5, y / CELL - this.gy - .5, 0);
+  }
+  static sample(a, u, v, none) {
+    const i = floor(u), j = floor(v), f = u - i, g = v - j, n = SIZE, k = j * n + i;
+    if (!(i >= 0 && j >= 0 && i < n - 1 && j < n - 1)) return none;
     return (a[k] * (1 - f) + a[k + 1] * f) * (1 - g) + (a[k + n] * (1 - f) + a[k + n + 1] * f) * g;
   }
 
@@ -170,13 +175,18 @@ class Scent {
   }
 
   // ---------- the picture of it ----------
-  paint(canvas) {
+  // view: smell, light or damp
+  paint(canvas, view, climate) {
     if (canvas.width !== SIZE) { canvas.width = canvas.height = SIZE; canvas.style.width = canvas.style.height = SIZE * 20 + 'px'; }
     canvas.style.transform = `translate(${this.gx * 20}px,${this.gy * 20}px)`;
     const g = canvas.getContext('2d'), img = g.createImageData(SIZE, SIZE), d = img.data;
     for (let k = 0; k < this.air.length; k++) {
-      const v = max(0, min(1, (log10(this.air[k] + 1e-6) + 2.6) / 3)); // faint to strong, on the scale it smells
       const e = min(1, min(k % SIZE, SIZE - 1 - k % SIZE, floor(k / SIZE), SIZE - 1 - floor(k / SIZE)) / 9);  // no hard border
+      if (view === 'light' || view === 'damp') {
+        const v = (view === 'light' ? climate.bright : climate.wet)[k];
+        d.set(view === 'light' ? [24, 18, 70, (1 - v) * 210 * e] : [30, 110, 190, max(0, v - .12) * 300 * e], k * 4); continue; // dark is violet, damp is blue
+      }
+      const v = max(0, min(1, (log10(this.air[k] + 1e-6) + 2.6) / 3)); // faint to strong, on the scale it smells
       d[k * 4] = 235 - 50 * v; d[k * 4 + 1] = 150 - 120 * v; d[k * 4 + 2] = 40; d[k * 4 + 3] = v * v * 150 * e;
     }
     g.putImageData(img, 0, 0);

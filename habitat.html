@@ -18,7 +18,7 @@
 </style>
 </head>
 <body>
-<header><b>Test habitat</b><a href="#a">Cards</a><a href="#b">Gaps</a><button>Sign in</button><button onclick="__centipede.senses()">Show scent</button></header>
+<header><b>Test habitat</b><a href="#a">Cards</a><a href="#b">Gaps</a><button>Sign in</button><select aria-label="Show a sense" onchange="__centipede.senses(this.value)"><option value="">Hide senses</option><option value="smell">Smell</option><option value="light">Light</option><option value="damp">Damp</option></select></header>
 <main>
   <h1>A page for a centipede to walk on</h1>
   <p>Centipedes live under stones, bark and leaves; they lose water quickly, so they come out at night. This paragraph is leaf litter: low, rough and full of small marks.</p>
@@ -33,7 +33,7 @@
   <p>The end of the page is darker, and damp.</p>
 </main>
 <footer><p>Soil, roots, shade.</p></footer>
-<script src="extension/terrain.js"></script><script src="extension/scent.js"></script><script src="extension/body.js"></script><script src="extension/reflex.js"></script>
+<script src="extension/terrain.js"></script><script src="extension/scent.js"></script><script src="extension/climate.js"></script><script src="extension/body.js"></script><script src="extension/reflex.js"></script>
 <script src="extension/draw.js"></script><script src="extension/main.js"></script>
 <script>__centipede.release();</script>
 </body>

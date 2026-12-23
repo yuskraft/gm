@@ -129,15 +129,19 @@ class Artist {
   }
 
   // What it senses, drawn for us.
-  senses(body, reflex) {
+  senses(body, reflex, view, climate) {
     const g = this.main, h = body.seg[0];
     g.save(); g.lineWidth = 1.5;
-    body.antennae.forEach((w, i) => {
+    for (const w of climate.waves) if (!w.all) {
+      const t = climate.time - w.t; g.beginPath(); g.arc(w.x, w.y, t * 1500 + 4, 0, 2 * PI); g.lineWidth = 3; g.strokeStyle = `rgba(20,99,196,${.6 * w.k * max(0, 1 - t * 2.5)})`; g.stroke();
+    }
+    g.lineWidth = 1.5;
+    if (view === 'smell') body.antennae.forEach((w, i) => {
       const q = w.pts[w.n], r = clamp((Math.log10(reflex.nose[i] + 1e-6) + 3.2) * 5, 1.5, 22), strong = reflex.nose[i] >= reflex.nose[1 - i];
       g.beginPath(); g.arc(q.x, q.y, r, 0, 2 * PI); g.fillStyle = strong ? 'rgba(184,52,47,.55)' : 'rgba(184,52,47,.2)'; g.fill(); g.strokeStyle = '#8a211d'; g.stroke();
     });
     if (reflex.morsel) { g.beginPath(); g.arc(reflex.morsel.x, reflex.morsel.y, 14, 0, 2 * PI); g.strokeStyle = '#1463c4'; g.lineWidth = 2; g.stroke(); }
-    const text = `hunger ${Math.round(reflex.hunger * 100)}%  eaten ${reflex.meals}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
+    const text = `hunger ${Math.round(reflex.hunger * 100)}  thirst ${Math.round(100 - reflex.water * 100)}  fear ${Math.round(min(1, reflex.fright) * 100)}${reflex.env?.settled ? '  at rest' : reflex.env?.frozen ? '  listening' : ''}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
     g.font = '19px ui-sans-serif, system-ui, sans-serif'; const wide = g.measureText(text).width + 16;
     g.fillStyle = 'rgba(27,25,21,.88)'; g.beginPath(); g.roundRect(x - wide / 2, y - 15, wide, 28, 6); g.fill();
     g.fillStyle = '#efe8d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);

@@ -279,7 +279,7 @@ class Body {
     return [loc(p, 14, z * 6), loc(p, 42, z * 13), loc(p, 68, z * (36 + s * .7)), loc(p, 84 + s * .4, z * (56 + s * 1.6))];
   }
   prongShape(w) {
-    const p = this.seg[N - 1], z = w.side, o = 5 * sin(this.time * 1.7 + z * .6);
+    const p = this.seg[N - 1], z = w.side, up = this.raise || 0, o = 5 * sin(this.time * 1.7 + z * .6) + up * 17 + (up > .5 ? sin(this.time * 48) * 1.6 : 0); // a warning when frightened
     return [loc(p, -2, z * 5 * p.w), loc(p, -26, z * (25 + o) * p.w), loc(p, -60, z * (30 + o) * p.w), loc(p, -92, z * (11 + o * 1.6))];
   }
 

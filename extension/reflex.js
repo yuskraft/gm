@@ -17,6 +17,7 @@ class Reflex {
     this.mx = 0; this.my = 0; this.mt = 0;
     this.hunger = .75;                          // 0 full, 1 starving
     this.nose = [0, 0]; this.trail = 0; this.lost = 0; this.linger = 0;
+    this.water = .8; this.numb = 0; this.still = 0; this.flee = null; this.env = null;
     this.morsel = null; this.felt = 0; this.tension = 0; this.lunge = 0; this.meal = null; this.meals = 0;
   }
 
@@ -94,7 +95,44 @@ class Reflex {
 
   startle(k) { this.fright = min(1.4, this.fright + k); this.energy = max(this.energy, .5); this.moving = true; }
 
-  step(h, body, scent) {
+  // Light on the skin, water in the air, shaking under the feet.
+  feel(h, body, climate) {
+    const head = body.seg[0], rel = head.rel, [L, R] = body.antennae, eye = (f, n) => { const q = C.loc(head, f, n); return climate.light(q.x, q.y, rel); };
+    const l = eye(16, -18), r = eye(16, 18), ahead = eye(48, 0), here = eye(0, 0);
+    let skin = 0; for (const i of [2, 7, 12, 17]) { const p = body.seg[i]; skin += climate.light(p.x, p.y, p.rel) / 4; }
+    const tip = w => climate.damp(w.pts[w.n].x, w.pts[w.n].y, rel), dl = tip(L), dr = tip(R), wet = climate.damp(head.x, head.y, rel);
+    // Its thin shell leaks: dry air takes water, damp ground gives it back.
+    this.water = max(0, min(1, this.water + h * (wet > .42 ? (wet - .42) * .08 : (wet - .42) * (this.moving ? .021 : .014))));
+    const thirst = 1 - this.water;
+
+    // How badly it wants out of the light: thirst and fear say hide, hunger says go on.
+    const aversion = max(.08, min(1.3, .5 + .5 * thirst + .6 * this.fright - .8 * max(0, this.hunger - .35)));
+    const side = abs(l - r) > .04 ? sign(l - r) : this.whim;
+    let turn = aversion * ((l - r) * 3.4 + side * max(0, ahead - here) * 3.2) + 16 * thirst * (.3 + thirst) * (dr - dl) / (dr + dl + .1);
+
+    // A shake: a faint one makes it freeze, a strong one makes it run from where it came. It gets used to harmless ones.
+    this.numb *= exp(-h * .03);
+    const q = climate.tremor(body);
+    if (q) {
+      const s = q.s * (1 - this.numb * (q.s > .5 ? .3 : 1));
+      if (s > .4) this.startle(s * 1.1); else if (s > .05) this.still = max(this.still, .4 + s * 4);
+      if (s > .05 && q.a !== null) this.flee = { a: q.a + Math.PI, t: 1 + s * 2, k: min(1, s * 2.5) };
+      this.numb = min(.95, this.numb + q.s * .3);
+    }
+    this.still = max(0, this.still - h);
+    if (this.flee && this.still <= 0) {
+      turn += C.wrap(this.flee.a - head.a) * 3.5 * this.flee.k;
+      if ((this.flee.t -= h) < 0) this.flee = null;
+    }
+
+    const calm = .6 * (1 - skin) + .4 * wet;    // dark and damp all along the body is home
+    const settled = calm > .72 && this.hunger < .75 && thirst < .6 && this.fright < .15;
+    const e = this.env = { turn, here, skin, wet, thirst, aversion, settled, frozen: this.still > 0 && this.fright < .35,
+      pace: .7 + .45 * skin + .35 * thirst * (1 - wet) };
+    return e;
+  }
+
+  step(h, body, scent, climate) {
     const head = body.seg[0], [L, R] = body.antennae;
     this.fright *= exp(-h * .55);
     if (body.held >= 0) {
@@ -104,9 +142,13 @@ class Reflex {
       return { turn: 0, speed: 0 };
     }
 
+    const env = climate ? this.feel(h, body, climate) : null;
+    const ease = !env ? 1 : env.settled ? 3 : 1.15 - .5 * env.skin * env.aversion; // at home it soon lies down
+    body.raise = (body.raise || 0) + (max(0, min(1, (this.fright - .3) * 1.5)) - (body.raise || 0)) * min(1, h * 6);
+
     // Energy: spend it walking, gather it standing still.
-    if (this.moving) { this.energy -= h * (.085 + .05 * this.fright); if (this.energy < .12 && this.fright < .3) this.moving = false; }
-    else { this.energy += h * .34; if (this.energy > .55 + random() * 25) this.moving = true; if (this.energy > 1) { this.energy = 1; this.moving = true; } }
+    if (this.moving) { this.energy -= h * ease * (.085 + .05 * this.fright); if (this.energy < .12 && this.fright < .3) this.moving = false; }
+    else { this.energy += h * (env?.settled ? .015 : .34); if (!env?.settled && this.energy > .55 + random() * 25) this.moving = true; if (this.energy > 1) { this.energy = 1; this.moving = true; } }
 
     const n = () => (random() - .5) * 3.46 * sqrt(h);
     this.drift += -this.drift * h * .7 + n() * 1.05;
@@ -114,12 +156,17 @@ class Reflex {
     if (random() < h * .15) this.whim = -this.whim;
 
     let speed = this.moving ? 46 + 52 * this.energy + 210 * min(1, this.fright) : 0;
-    let turn = this.moving ? this.drift : this.drift * .35;
+    // In need, with nothing around to follow, it stops meandering and walks straight on until something changes.
+    const need = env ? (1 - (this.pull || 0)) * max(this.hunger - .3, env.thirst, env.skin * env.aversion) : 0;
+    this.range = (this.range || 0) + (min(1, need * 1.6) - (this.range || 0)) * min(1, h * .8);
+    let turn = this.moving ? this.drift * (1 - .75 * this.range) : this.drift * .35;
 
+    if (env) { speed *= env.pace; turn += env.turn; }
     const want = scent ? this.forage(h, body, scent) : null;
+    if (env?.frozen && !this.meal && this.lunge <= 0) { body.alert = 1; body.jaw = null; body.snap = false; this.mt = 0; return { turn: 0, speed: 0 }; }
     const busy = want && want.speed !== undefined;
     if (want && !busy) {                        // the smell of food gets it going and draws it on
-      turn += want.turn * (1 - .8 * min(1, this.fright));
+      turn += want.turn * (1 - .8 * min(1, this.fright)) * (1 - .8 * max(0, (env ? env.thirst : 0) - .4) / .6); // parched, it forgets food
       if (!this.moving && want.pull * this.hunger > .45 && this.energy > .3) this.moving = true;
       speed *= 1 - .45 * want.search; turn += this.drift * 1.5 * want.search; // near a meal there may be more
     }
@@ -127,7 +174,7 @@ class Reflex {
     // Touch: bend away from what an antenna presses on, lean back towards it once lost.
     const tl = min(1, L.touch), tr = min(1, R.touch);
     const felt = tl + tr > .02;
-    this.used = felt && this.moving ? min(1.3, this.used + h * (.22 + .3 * max(0, this.pitch)) * (1 - min(1, this.fright)) + h * (want?.pull || 0) * .5) : max(0, this.used - h * .12);
+    this.used = felt && this.moving ? min(1.3, this.used + h * (.22 + .3 * max(0, this.pitch)) * (1 - min(1, this.fright)) + h * (want?.pull || 0) * .5 + h * (env ? env.aversion * env.skin * .15 : 0)) : max(0, this.used - h * .12);
     turn += (tl - tr) * 5.2 * (1 - 1.7 * this.used);   // first shy, then used to it, then curious
     turn += (min(1, L.edge) - min(1, R.edge)) * 6;
     if (felt) {
@@ -157,7 +204,7 @@ class Reflex {
       this.press += h * hard.into * (1 + this.fright + this.used);
       if (hard.st && this.press > this.limit) {
         // It pushes on. Whether its head is raised or lowered just now decides: over, or under.
-        const st = hard.st, under = st.fixed || (!st.pebble && this.pitch - this.fright * .6 + (want?.pull || 0) * 1.6 < .1); // food smells from above
+        const st = hard.st, under = st.fixed || (!st.pebble && this.pitch - this.fright * .6 + (want?.pull || 0) * 1.6 - (env ? env.aversion * max(0, env.here - .3) * .9 : 0) < .1); // food smells from above, light presses the head down
         body.enter(st, under ? -1 : 1);
         this.used = 0; this.press = 0; this.limit = .12 + random() * .5;
       }
