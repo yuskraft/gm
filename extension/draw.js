@@ -141,7 +141,7 @@ class Artist {
       g.beginPath(); g.arc(q.x, q.y, r, 0, 2 * PI); g.fillStyle = strong ? 'rgba(184,52,47,.55)' : 'rgba(184,52,47,.2)'; g.fill(); g.strokeStyle = '#8a211d'; g.stroke();
     });
     if (reflex.morsel) { g.beginPath(); g.arc(reflex.morsel.x, reflex.morsel.y, 14, 0, 2 * PI); g.strokeStyle = '#1463c4'; g.lineWidth = 2; g.stroke(); }
-    const text = `hunger ${Math.round(reflex.hunger * 100)}  thirst ${Math.round(100 - reflex.water * 100)}  fear ${Math.round(min(1, reflex.fright) * 100)}${reflex.env?.settled ? '  at rest' : reflex.env?.frozen ? '  listening' : ''}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
+    const text = `hunger ${Math.round(reflex.hunger * 100)}  thirst ${Math.round(100 - reflex.water * 100)}  fear ${Math.round(min(1, reflex.fright) * 100)}  trust ${Math.round(reflex.mind.d.trust * 100)}${reflex.env?.settled ? '  at rest' : reflex.env?.frozen ? '  listening' : reflex.mind.mood ? '  ' + reflex.mind.mood : ''}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
     g.font = '19px ui-sans-serif, system-ui, sans-serif'; const wide = g.measureText(text).width + 16;
     g.fillStyle = 'rgba(27,25,21,.88)'; g.beginPath(); g.roundRect(x - wide / 2, y - 15, wide, 28, 6); g.fill();
     g.fillStyle = '#efe8d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);

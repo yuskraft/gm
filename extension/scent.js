@@ -175,10 +175,19 @@ class Scent {
   }
 
   // ---------- the picture of it ----------
-  // view: smell, light or damp
-  paint(canvas, view, climate) {
+  // view: smell, light, damp or memory
+  paint(canvas, view, climate, mind) {
     if (canvas.width !== SIZE) { canvas.width = canvas.height = SIZE; canvas.style.width = canvas.style.height = SIZE * 20 + 'px'; }
     canvas.style.transform = `translate(${this.gx * 20}px,${this.gy * 20}px)`;
+    if (view === 'memory') {                    // blurred, because that is how it remembers
+      const g = canvas.getContext('2d'), tone = { food: '214,130,20', home: '30,140,110', danger: '190,40,40' }; g.clearRect(0, 0, SIZE, SIZE);
+      for (const s of mind.place.spots) {
+        const x = s.x * this.t.W / CELL - this.gx, y = s.y / CELL - this.gy, f = g.createRadialGradient(x, y, 0, x, y, 6);
+        f.addColorStop(0, `rgba(${tone[s.kind]},${.2 + .6 * s.k})`); f.addColorStop(1, `rgba(${tone[s.kind]},0)`);
+        g.fillStyle = f; g.fillRect(x - 6, y - 6, 12, 12);
+      }
+      return;
+    }
     const g = canvas.getContext('2d'), img = g.createImageData(SIZE, SIZE), d = img.data;
     for (let k = 0; k < this.air.length; k++) {
       const e = min(1, min(k % SIZE, SIZE - 1 - k % SIZE, floor(k / SIZE), SIZE - 1 - floor(k / SIZE)) / 9);  // no hard border

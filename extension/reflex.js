@@ -93,7 +93,7 @@ class Reflex {
     return 1 / (1 + d / 60 + da * 1.5);
   }
 
-  startle(k) { this.fright = min(1.4, this.fright + k); this.energy = max(this.energy, .5); this.moving = true; }
+  startle(k) { k *= this.mind?.nerve ?? 1; this.fright = min(1.4, this.fright + k); this.energy = max(this.energy, .5); this.moving = true; }
 
   // Light on the skin, water in the air, shaking under the feet.
   feel(h, body, climate) {
@@ -132,11 +132,12 @@ class Reflex {
     return e;
   }
 
-  step(h, body, scent, climate) {
+  step(h, body, scent, climate, hand) {
     const head = body.seg[0], [L, R] = body.antennae;
+    const wish = this.mind ? this.mind.step(h, body, this, hand) : null;
     this.fright *= exp(-h * .55);
     if (body.held >= 0) {
-      this.energy = max(.1, this.energy - h * .06); body.struggle = .25 + this.energy; body.alert = 1; this.fright = max(this.fright, .8);
+      this.energy = max(.1, this.energy - h * .06); const nerve = this.mind?.nerve ?? 1; body.struggle = (.25 + this.energy) * min(1.3, nerve * nerve); body.alert = 1; this.fright = max(this.fright, .8 * min(1, nerve));
       if (this.meal) { scent.drop(this.meal.mark); this.meal = body.food = null; }
       this.morsel = null; this.tension = this.lunge = 0; body.jaw = null;
       return { turn: 0, speed: 0 };
@@ -170,6 +171,8 @@ class Reflex {
       if (!this.moving && want.pull * this.hunger > .45 && this.energy > .3) this.moving = true;
       speed *= 1 - .45 * want.search; turn += this.drift * 1.5 * want.search; // near a meal there may be more
     }
+
+    if (wish && !busy) { turn += wish.turn; speed *= wish.slow; }   // memory and trust only lean on it
 
     // Touch: bend away from what an antenna presses on, lean back towards it once lost.
     const tl = min(1, L.touch), tr = min(1, R.touch);
