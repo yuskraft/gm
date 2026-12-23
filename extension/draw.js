@@ -1,5 +1,6 @@
 'use strict';
-// Drawing: turns the physical body into plates, legs and shadow.
+// Drawing: skin.js paints the lit solid; here are the things laid over it, and a flat version
+// for computers whose graphics card cannot be used.
 // The canvas is only as big as the creature and is pinned to the page, so it scrolls with the ground.
 (() => {
 const C = globalThis.__centipede ||= {};
@@ -15,11 +16,14 @@ class Artist {
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;will-change:transform';
     this.shade = document.createElement('canvas');
+    this.skin = C.Skin.make(host, SIZE);
     host.append(this.canvas);
     this.main = this.canvas.getContext('2d'); this.dark = this.shade.getContext('2d');
   }
 
-  draw(body) {
+  draw(body, dt = 1 / 60) {
+    const rest = .3 + .16 * sin(body.time * 2.5), want = (body.jaw ?? rest) + (body.held >= 0 ? .45 + .3 * sin(body.time * 15) : 0);
+    body.gape = body.gape === undefined ? want : body.gape + (want - body.gape) * min(1, dt * 24);
     const dpr = min(devicePixelRatio || 1, 2), px = Math.round(SIZE * dpr);
     if (this.canvas.width !== px) { for (const c of [this.canvas, this.shade]) { c.width = c.height = px; c.style.width = c.style.height = SIZE + 'px'; } }
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -33,6 +37,11 @@ class Artist {
       g.lineJoin = 'round';
     }
 
+    if (this.skin && !this.skin.lost) {
+      this.g = this.main; this.sh = null; this.skin.draw(body, ox, oy, dt);
+      if (body.food) this.under(body.seg[0], () => this.morsel(body.seg[0], body.food));
+      return;
+    }
     this.g = this.dark; this.sh = '#000'; this.creature();
     this.g = this.main; this.sh = null;
     this.main.save(); this.main.setTransform(1, 0, 0, 1, 0, 0); this.main.globalAlpha = .34; this.main.drawImage(this.shade, 0, 0); this.main.restore();
@@ -149,9 +158,7 @@ class Artist {
   }
 
   claws(p) {
-    const rest = .3 + .16 * sin(this.b.time * 2.5), want = this.b.jaw ?? rest;
-    if (!this.sh) this.j = this.j === undefined ? want : this.j + (want - this.j) * .35;
-    const j = (this.j ?? rest) + (this.b.held >= 0 ? .45 + .3 * sin(this.b.time * 15) : 0), z = p.z + 4, w = .05 + .95 * p.w;
+    const j = this.b.gape, z = p.z + 4, w = .05 + .95 * p.w;
     for (const d of [-1, 1]) {
       const [a, b, c, e] = [loc(p, -3, d * 12 * w), loc(p, 9, d * (29 + j * 7) * w), loc(p, 28, d * (24 + j * 11) * w), loc(p, 36, d * (1.5 + j * 13) * w)], r = [];
       for (let i = 0; i <= 14; i++) { const t = i / 14, u = 1 - t, m = k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * e[k]; r.push(this.at({ x: m('x'), y: m('y') }, z)); }

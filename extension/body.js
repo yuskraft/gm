@@ -3,7 +3,7 @@
 // planted feet pull the segments along, and the ground pushes back.
 (() => {
 const C = globalThis.__centipede ||= {};
-const { sin, cos, atan2, hypot, min, max, abs, PI, exp, random } = Math;
+const { sin, cos, atan2, hypot, min, max, abs, PI, exp, random, pow } = Math;
 const TAU = PI * 2;
 const N = C.N = 21, GAP = 17;
 const LEAD = 14, DUTY = .6, STRIDE = 2 * LEAD / DUTY;
@@ -12,10 +12,13 @@ const MAX_BEND = .45;                            // radians per joint
 
 const clamp = (v, a, b) => max(a, min(b, v));
 const wrap = a => atan2(sin(a), cos(a));
+// Living things never repeat exactly: a smooth random line from -1 to 1.
+const chance = n => { const s = sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const waver = (t, seed) => { const i = Math.floor(t), f = t - i, a = chance(i + seed * 57), b = chance(i + 1 + seed * 57); return (a + (b - a) * f * f * (3 - 2 * f)) * 2 - 1; };
 const smooth = t => t * t * (3 - 2 * t);
 const girth = i => i === 0 ? 15 : (12.5 - max(0, i - 11) * .55) * (i % 2 ? 1 : .92);
 const loc = (p, f, n) => ({ x: p.x + cos(p.a) * f - sin(p.a) * n, y: p.y + sin(p.a) * f + cos(p.a) * n });
-Object.assign(C, { clamp, wrap, smooth, girth, loc });
+Object.assign(C, { waver, clamp, wrap, smooth, girth, loc });
 
 // Do two things lie on the same spot, like a picture and its caption?
 const stacked = (a, b) => {
@@ -76,8 +79,12 @@ class Body {
     this.speed += (will.speed - this.speed) * min(1, h * (this.snap ? 45 : this.food ? 25 : 9));
 
     for (const p of s) { p.ox0 = p.x; p.oy0 = p.y; p.near = this.t.near(p.x, p.y, 58); this.relate(p); this.unsnag(p, h); }
+    this.stand = (this.stand ?? 1) + ((abs(this.speed) > 5 || this.alert > .8 ? 1 : 0) - (this.stand ?? 1)) * min(1, h * 3); // lies down to rest
     if (!head.air && this.held < 0) {
-      head.a += will.turn * h;
+      // In a hurry the legs of one side gather in waves and the body snakes; walking slowly it stays nearly straight.
+      const v = max(0, this.speed), sway = .04 + .12 * clamp((v - 70) / 150, 0, 1) * clamp(1.4 - abs(will.turn) * .4, 0, 1), was = this.snake || 0;
+      this.beat = ((this.beat || 0) + v * h / (190 + v * .35)) % 1; this.snake = v > 6 ? sway * sin(this.beat * TAU) : was;
+      head.a += will.turn * h + clamp(this.snake - was, -.03, .03);
       const neck = atan2(head.y - s[1].y, head.x - s[1].x);
       head.a = neck + clamp(wrap(head.a - neck), -.5, .5);
     }
@@ -162,14 +169,15 @@ class Body {
       if (l.phase >= DUTY) rate = max(rate, 2.2);
       l.phase += max(0, rate) * h;
       if (l.phase >= 1) {
-        l.phase %= 1;
+        l.phase %= 1; l.stray = (random() - .5) * 7; // no two steps land alike
         if (l.swing) { l.swing = false; l.z = p.ground; }
       }
       if (l.phase >= DUTY) {
         if (!l.swing) { l.swing = true; l.lx = l.x; l.ly = l.y; }
         const u = clamp((l.phase - DUTY) / (1 - DUTY), 0, 1), to = this.foothold(l, p, abs(this.speed) > 6 ? LEAD * dir : 0);
-        const e = smooth(u);
-        l.x = l.lx + (to.x - l.lx) * e; l.y = l.ly + (to.y - l.ly) * e; l.z = p.ground + sin(u * PI) * 8;
+        to.x += cos(p.a) * (l.stray || 0); to.y += sin(p.a) * (l.stray || 0);
+        const e = smooth(min(1, u * 1.12));          // reaches out fast, then feels for the ground
+        l.x = l.lx + (to.x - l.lx) * e; l.y = l.ly + (to.y - l.ly) * e; l.z = p.ground + sin(pow(u, .8) * PI) * (7 + min(6, abs(this.speed) * .035));
       } else l.z += (p.ground - l.z) * min(1, h * 12);
     }
   }
@@ -213,7 +221,9 @@ class Body {
         if (n) { tx += ex / n * k; ty += ey / n * k; }
       }
       const grip = min(1, h * 20);
-      p.vx += (tx - p.vx) * grip; p.vy += (ty - p.vy) * grip;
+      // Planted feet hold sideways much harder than lengthways, so in a fast curve each part follows the one ahead.
+      const ca = cos(p.a), sa = sin(p.a), dx = tx - p.vx, dy = ty - p.vy, on = (dx * ca + dy * sa) * grip, off = (dy * ca - dx * sa) * min(1, h * 80);
+      p.vx += ca * on - sa * off; p.vy += sa * on + ca * off;
     }
   }
 
@@ -275,11 +285,12 @@ class Body {
   // ---------- whiskers ----------
   antennaShape(w) {
     const p = this.seg[0], t = this.time, z = w.side, live = .35 + .65 * (this.alert ?? .5);
-    const s = (15 * sin(t * 2.3 + z) + 6 * sin(t * 5.9 + z * 2)) * live;
+    const s = (24 * waver(t * 1.7, z + 3) + 13 * waver(t * 4.6, z + 8)) * live;   // each searches by itself
+    w.lift = clamp(.5 + .9 * waver(t * 3.4, z + 13), 0, 1) * live;                // and taps the ground
     return [loc(p, 14, z * 6), loc(p, 42, z * 13), loc(p, 68, z * (36 + s * .7)), loc(p, 84 + s * .4, z * (56 + s * 1.6))];
   }
   prongShape(w) {
-    const p = this.seg[N - 1], z = w.side, up = this.raise || 0, o = 5 * sin(this.time * 1.7 + z * .6) + up * 17 + (up > .5 ? sin(this.time * 48) * 1.6 : 0); // a warning when frightened
+    const p = this.seg[N - 1], z = w.side, up = w.up = this.raise || 0, o = 6 * waver(this.time * .8, z + 21) + up * 17 + (up > .5 ? sin(this.time * 48) * 1.6 : 0); // a warning when frightened
     return [loc(p, -2, z * 5 * p.w), loc(p, -26, z * (25 + o) * p.w), loc(p, -60, z * (30 + o) * p.w), loc(p, -92, z * (11 + o * 1.6))];
   }
 

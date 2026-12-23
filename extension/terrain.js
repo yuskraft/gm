@@ -23,19 +23,27 @@ const shade = c => {
   if (!v) {
     pen.clearRect(0, 0, 1, 1); pen.fillStyle = 'rgba(0,0,0,0)'; pen.fillStyle = c; pen.fillRect(0, 0, 1, 1);
     const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
-    v = { l: (.2126 * r + .7152 * g + .0722 * b) / 255, a: a / 255 };
+    v = { l: (.2126 * r + .7152 * g + .0722 * b) / 255, a: a / 255, c: [r, g, b].map(q => (q / 255) ** 2.2) };
     if (shades.size > 500) shades.clear();
     shades.set(c, v);
   }
   return v;
 };
 // A background: plain colour, gradient (the mean of its colours) or picture (taken as half dark).
+const GREY = [.17, .17, .17], WHITE = [1, 1, 1], NIGHT = [.005, .005, .005];
 const surface = st => {
   const c = shade(st.backgroundColor), img = st.backgroundImage;
   if (img === 'none') return c;
-  if (img.includes('url(')) return { l: .45, a: 1 };
+  if (img.includes('url(')) return { l: .45, a: 1, c: GREY };
   const parts = (img.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch)\([^()]*\)/g) || []).map(shade).filter(p => p.a > .05);
-  return parts.length ? { l: parts.reduce((n, p) => n + p.l, 0) / parts.length, a: Math.max(c.a, parts.reduce((n, p) => n + p.a, 0) / parts.length) } : c;
+  return parts.length ? { l: parts.reduce((n, p) => n + p.l, 0) / parts.length, a: Math.max(c.a, parts.reduce((n, p) => n + p.a, 0) / parts.length), c: [0, 1, 2].map(i => parts.reduce((n, p) => n + p.c[i], 0) / parts.length) } : c;
+};
+
+// The colour of the ground at a point, as light.
+C.ground = (t, x, y) => {
+  const q = [...(t.tone || WHITE)];
+  for (const a of t.areas) if (x > a.x && x < a.r && y > a.y && y < a.b) for (let i = 0; i < 3; i++) q[i] = q[i] * (1 - a.a) + a.c[i] * a.a;
+  return q;
 };
 
 class Terrain {
@@ -78,7 +86,8 @@ class Terrain {
       this.dirty = false; this.lastScan = now; this.measure();
       this.next = { stones: [], texts: [], areas: [] };
       this.ground = matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? .08 : 1;
-      for (const e of [document.documentElement, document.body]) if (e) { const q = surface(getComputedStyle(e)); if (q.a > .5) { this.ground = q.l; break; } }
+      this.tone = this.ground < .5 ? NIGHT : WHITE;
+      for (const e of [document.documentElement, document.body]) if (e) { const q = surface(getComputedStyle(e)); if (q.a > .5) { this.ground = q.l; this.tone = q.c; break; } }
       const vw = innerWidth, vh = innerHeight;
       this.job = document.body ? this.walk(document.body, '', null, null, false, vw * vh * .45, 0) : null;
     }
@@ -118,8 +127,8 @@ class Terrain {
       const hasBg = alpha(st.backgroundColor) > .08 || st.backgroundImage !== 'none';
       if (hasBg) nextBg = st.backgroundColor + st.backgroundImage;
       if (shown && !isFixed && (hasBg || SLAB.has(tag)) && area > 300) {
-        const q = SLAB.has(tag) && !hasBg ? { l: .42, a: 1 } : surface(st), ox = this.ox(), oy = this.oy();
-        if (q.a > .08) this.next.areas.push({ x: (r.left + ox) / SCALE, y: (r.top + oy) / SCALE, r: (r.right + ox) / SCALE, b: (r.bottom + oy) / SCALE, l: q.l, a: q.a });
+        const q = SLAB.has(tag) && !hasBg ? { l: .42, a: 1, c: GREY } : surface(st), ox = this.ox(), oy = this.oy();
+        if (q.a > .08) this.next.areas.push({ x: (r.left + ox) / SCALE, y: (r.top + oy) / SCALE, r: (r.right + ox) / SCALE, b: (r.bottom + oy) / SCALE, l: q.l, a: q.a, c: q.c });
       }
       const bordered = ['Top', 'Right', 'Bottom', 'Left'].filter(s => parseFloat(st['border' + s + 'Width']) > 0 && alpha(st['border' + s + 'Color']) > .08).length >= 3;
       const pebble = PEBBLE.has(tag) || c.getAttribute('role') === 'button', slab = SLAB.has(tag);

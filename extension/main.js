@@ -115,7 +115,7 @@ function release(saved, { keep = false, here = false } = {}) {
     terrain.update(now);
     const m = body.seg[N >> 1]; terrain.refreshNear(m.x, m.y, now); scent.update(now, body.seg[0].x, body.seg[0].y);
     if (!live.paused) advance(dt, now);
-    if (visible()) { artist.draw(body); if (live.senses) artist.senses(body, reflex, live.senses, climate); }
+    if (visible()) { artist.draw(body, dt); if (live.senses) artist.senses(body, reflex, live.senses, climate); }
     if (live.senses) scent.paint(map, live.senses, climate, mind);
     const over = body.held >= 0 || (mouse.inside && closest() >= 0);
     pad.style.display = over ? 'block' : 'none';
@@ -130,7 +130,7 @@ function release(saved, { keep = false, here = false } = {}) {
     remove(last = true) {
       if (last) save();
       dead = true; clearInterval(timer); unwatch();
-      document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', save); removeEventListener('pageshow', back); cancelAnimationFrame(frame); terrain.destroy(); scent.destroy(); climate.destroy(); host.remove();
+      document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', save); removeEventListener('pageshow', back); cancelAnimationFrame(frame); artist.skin?.destroy(); terrain.destroy(); scent.destroy(); climate.destroy(); host.remove();
       removeEventListener('pointermove', move, true); document.removeEventListener('mouseleave', leave);
       C.live = null;
     },
