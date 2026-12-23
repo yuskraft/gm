@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Centipede",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Release a living centipede onto any website.",
   "minimum_chrome_version": "111",
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "contextMenus"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Release the centipede" }
 }

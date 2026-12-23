@@ -62,6 +62,7 @@ class Artist {
     this.under(s[N - 1], () => this.b.prongs.forEach(w => this.prong(w)));
     this.under(s[0], () => this.b.antennae.forEach(w => this.taper(w.pts.map((q, j) => this.at(q, s[0].z + 4 + j * .3)), 3.4, .6, COLOR.leg)));
     for (let i = N - 1; i > 0; i--) this.under(s[i], () => this.plate(s[i]));
+    if (this.b.food) this.under(s[0], () => this.morsel(s[0], this.b.food));
     this.under(s[0], () => { this.claws(s[0]); this.head(s[0]); });
   }
 
@@ -118,8 +119,35 @@ class Artist {
     if (abs(light) > .03) this.poly(shape, light > 0 ? `rgba(255,250,235,${light})` : `rgba(20,16,10,${-light})`);
   }
 
+  // The very character it picked up, turning in its claws and getting smaller.
+  morsel(p, food) {
+    const g = this.g, q = this.at(loc(p, 31 + sin(this.b.time * 8) * 1.5, 0), p.z + 5), k = .5 + 1.1 * food.left;
+    g.save(); g.translate(q[0], q[1]); g.rotate(p.a + PI / 2 + sin(this.b.time * 5) * .3); g.scale(k, k);
+    g.font = food.font; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = this.sh || food.color;
+    const m = g.measureText(food.ch); g.fillText(food.ch, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    g.restore();
+  }
+
+  // What it senses, drawn for us.
+  senses(body, reflex) {
+    const g = this.main, h = body.seg[0];
+    g.save(); g.lineWidth = 1.5;
+    body.antennae.forEach((w, i) => {
+      const q = w.pts[w.n], r = clamp((Math.log10(reflex.nose[i] + 1e-6) + 3.2) * 5, 1.5, 22), strong = reflex.nose[i] >= reflex.nose[1 - i];
+      g.beginPath(); g.arc(q.x, q.y, r, 0, 2 * PI); g.fillStyle = strong ? 'rgba(184,52,47,.55)' : 'rgba(184,52,47,.2)'; g.fill(); g.strokeStyle = '#8a211d'; g.stroke();
+    });
+    if (reflex.morsel) { g.beginPath(); g.arc(reflex.morsel.x, reflex.morsel.y, 14, 0, 2 * PI); g.strokeStyle = '#1463c4'; g.lineWidth = 2; g.stroke(); }
+    const text = `hunger ${Math.round(reflex.hunger * 100)}%  eaten ${reflex.meals}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
+    g.font = '19px ui-sans-serif, system-ui, sans-serif'; const wide = g.measureText(text).width + 16;
+    g.fillStyle = 'rgba(27,25,21,.88)'; g.beginPath(); g.roundRect(x - wide / 2, y - 15, wide, 28, 6); g.fill();
+    g.fillStyle = '#efe8d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);
+    g.restore();
+  }
+
   claws(p) {
-    const j = .3 + .16 * sin(this.b.time * 2.5) + (this.b.held >= 0 ? .45 + .3 * sin(this.b.time * 15) : 0), z = p.z + 4, w = .05 + .95 * p.w;
+    const rest = .3 + .16 * sin(this.b.time * 2.5), want = this.b.jaw ?? rest;
+    if (!this.sh) this.j = this.j === undefined ? want : this.j + (want - this.j) * .35;
+    const j = (this.j ?? rest) + (this.b.held >= 0 ? .45 + .3 * sin(this.b.time * 15) : 0), z = p.z + 4, w = .05 + .95 * p.w;
     for (const d of [-1, 1]) {
       const [a, b, c, e] = [loc(p, -3, d * 12 * w), loc(p, 9, d * (29 + j * 7) * w), loc(p, 28, d * (24 + j * 11) * w), loc(p, 36, d * (1.5 + j * 13) * w)], r = [];
       for (let i = 0; i <= 14; i++) { const t = i / 14, u = 1 - t, m = k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * e[k]; r.push(this.at({ x: m('x'), y: m('y') }, z)); }

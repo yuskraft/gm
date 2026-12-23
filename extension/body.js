@@ -8,7 +8,7 @@ const TAU = PI * 2;
 const N = C.N = 21, GAP = 17;
 const LEAD = 14, DUTY = .6, STRIDE = 2 * LEAD / DUTY;
 const MIN_W = .4;                               // how flat a segment can press itself
-const MAX_BEND = .5;                            // radians per joint
+const MAX_BEND = .45;                            // radians per joint
 
 const clamp = (v, a, b) => max(a, min(b, v));
 const wrap = a => atan2(sin(a), cos(a));
@@ -56,7 +56,7 @@ class Body {
   step(h, will, now) {
     this.time += h;
     const s = this.seg, head = s[0];
-    this.speed += (will.speed - this.speed) * min(1, h * 9);
+    this.speed += (will.speed - this.speed) * min(1, h * (this.snap ? 45 : this.food ? 25 : 9));
 
     for (const p of s) { p.ox0 = p.x; p.oy0 = p.y; p.near = this.t.near(p.x, p.y, 58); this.relate(p); this.unsnag(p, h); }
     if (!head.air && this.held < 0) {
@@ -212,9 +212,9 @@ class Body {
       const dx = b.x - a.x, dy = b.y - a.y, d = hypot(dx, dy) || .01;
       const full = hypot(m.x - a.x, m.y - a.y) + hypot(b.x - m.x, b.y - m.y), least = full * cos(MAX_BEND / 2);
       if (d < least) {
-        const e = (least - d) / d * (this.held >= 0 ? .45 : .25);
+        const e = (least - d) / d * .45;
         a.x -= dx * e; a.y -= dy * e; b.x += dx * e; b.y += dy * e;
-        m.x += ((a.x + b.x) / 2 - m.x) * .12; m.y += ((a.y + b.y) / 2 - m.y) * .12;
+        m.x += ((a.x + b.x) / 2 - m.x) * .3; m.y += ((a.y + b.y) / 2 - m.y) * .3;
       }
       const c = .012; m.x += ((a.x + b.x) / 2 - m.x) * c; m.y += ((a.y + b.y) / 2 - m.y) * c;
     }

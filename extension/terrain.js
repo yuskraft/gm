@@ -107,7 +107,7 @@ class Terrain {
       }
       if (shown && !slab && !pebble) {
         for (let n = c.firstChild; n; n = n.nextSibling)
-          if (n.nodeType === 3 && n.data.trim().length > 1) { this.next.texts.push({ el: c, lines: null }); break; }
+          if (n.nodeType === 3 && n.data.trim().length > 1) { this.next.texts.push({ el: c, stone: own, clip, fixed: isFixed }); break; }
       }
       if (slab || pebble || depth > 60) continue;
       let clipNext = clip;

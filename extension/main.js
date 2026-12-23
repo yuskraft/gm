@@ -14,7 +14,10 @@ function release() {
   pad.style.cssText = 'position:absolute;left:-20px;top:-20px;width:40px;height:40px;pointer-events:auto;touch-action:none;cursor:grab;display:none;';
   document.documentElement.append(host);
 
-  const terrain = new C.Terrain(host), artist = new C.Artist(root), reflex = new C.Reflex();
+  const terrain = new C.Terrain(host), artist = new C.Artist(root), reflex = new C.Reflex(), scent = new C.Scent(terrain);
+  const map = document.createElement('canvas'); // the scent, made visible on request
+  map.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;display:none;';
+  root.prepend(map);
   root.append(pad);
 
   const side = Math.random() < .5 ? 1 : -1;
@@ -59,6 +62,7 @@ function release() {
   function advance(dt, now) {
     page();
     body.hand.x = mouse.x; body.hand.y = mouse.y + 34 * .55;
+    if (mouse.inside) { const v = Math.hypot(mouse.vx, mouse.vy); if (v > 700) scent.stir(mouse.x, mouse.y, Math.min(.5, v / 6000)); }
     // A moving hand drags what it brushes against.
     if (body.held < 0 && mouse.inside) {
       const v = Math.hypot(mouse.vx, mouse.vy);
@@ -70,7 +74,8 @@ function release() {
     mouse.vx *= Math.exp(-dt * 12); mouse.vy *= Math.exp(-dt * 12);
     left += dt;
     const n = Math.max(1, Math.round(left / STEP)), h = left / n; left = 0;
-    for (let i = 0; i < n; i++) body.step(h, reflex.step(h, body), now);
+    scent.step(dt, body.seg[0].x, body.seg[0].y);
+    for (let i = 0; i < n; i++) body.step(h, reflex.step(h, body, scent), now);
   }
 
   const visible = () => {
@@ -85,19 +90,22 @@ function release() {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (dt <= 0) return;
     terrain.update(now);
-    const m = body.seg[N >> 1]; terrain.refreshNear(m.x, m.y, now);
+    const m = body.seg[N >> 1]; terrain.refreshNear(m.x, m.y, now); scent.update(now, body.seg[0].x, body.seg[0].y);
     if (!live.paused) advance(dt, now);
-    if (visible()) artist.draw(body);
+    if (visible()) { artist.draw(body); if (live.senses) artist.senses(body, reflex); }
+    if (live.senses) scent.paint(map);
     const over = body.held >= 0 || (mouse.inside && closest() >= 0);
     pad.style.display = over ? 'block' : 'none';
     if (over) pad.style.transform = `translate(${mouse.x * SCALE}px,${mouse.y * SCALE}px)`;
   }
 
   const live = C.live = {
-    body, terrain, reflex, artist, mouse, paused: false, advance, visible,
+    body, terrain, reflex, artist, scent, senses: false,
+    show(on) { live.senses = on; map.style.display = on ? 'block' : 'none'; },
+    mouse, paused: false, advance, visible,
     find() { const p = body.seg[0]; scrollTo({ left: Math.max(0, p.x * SCALE - innerWidth / 2), top: Math.max(0, p.y * SCALE - innerHeight / 2), behavior: 'smooth' }); },
     remove() {
-      dead = true; cancelAnimationFrame(frame); terrain.destroy(); host.remove();
+      dead = true; cancelAnimationFrame(frame); terrain.destroy(); scent.destroy(); host.remove();
       removeEventListener('pointermove', move, true); document.removeEventListener('mouseleave', leave);
       C.live = null;
     },
@@ -113,5 +121,7 @@ C.click = () => {
   if (!C.live.visible()) { C.live.find(); return 'on'; }
   C.live.remove(); return 'off';
 };
+// Shows or hides what it smells.
+C.senses = () => { const l = release(); l.show(!l.senses); return l.senses; };
 C.release = release;
 })();
