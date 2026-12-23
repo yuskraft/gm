@@ -17,6 +17,14 @@ const girth = i => i === 0 ? 15 : (12.5 - max(0, i - 11) * .55) * (i % 2 ? 1 : .
 const loc = (p, f, n) => ({ x: p.x + cos(p.a) * f - sin(p.a) * n, y: p.y + sin(p.a) * f + cos(p.a) * n });
 Object.assign(C, { clamp, wrap, smooth, girth, loc });
 
+// Do two things lie on the same spot, like a picture and its caption?
+const stacked = (a, b) => {
+  const w = min(a.r, b.r) - max(a.x, b.x), h = min(a.b, b.b) - max(a.y, b.y);
+  return w > 0 && h > 0 && w * h > .5 * min((a.r - a.x) * (a.b - a.y), (b.r - b.x) * (b.b - b.y));
+};
+
+const top = st => { let h = 0; for (let q = st; q; q = q.parent) h += q.h; return h; };
+
 class Body {
   constructor(terrain, x, y, a) {
     this.t = terrain;
@@ -46,7 +54,16 @@ class Body {
 
   get airborne() { return this.held >= 0 || this.seg.some(p => p.air); }
 
-  enter(stone, way) { this.seg[0].rel.set(stone, way); }
+  enter(stone, way) { this.seg[0].rel.set(stone, this.sideOf(stone) || way); }
+
+  // One body, one side: if any part is already above or below this thing, or something
+  // stacked with it, the rest goes the same way. 0 means nothing has decided yet.
+  sideOf(stone) {
+    if (stone.fixed) return -1;
+    for (const p of this.seg) for (const [q, way] of p.rel)
+      if (q === stone || (!q.fixed && stacked(q, stone))) return way;
+    return 0;
+  }
 
   grab(i) { this.held = i; }
   release() { this.held = -1; for (const p of this.seg) p.air = true; }
@@ -62,7 +79,7 @@ class Body {
     if (!head.air && this.held < 0) {
       head.a += will.turn * h;
       const neck = atan2(head.y - s[1].y, head.x - s[1].x);
-      head.a = neck + clamp(wrap(head.a - neck), -.65, .65);
+      head.a = neck + clamp(wrap(head.a - neck), -.5, .5);
     }
 
     this.walk(h);
@@ -96,9 +113,10 @@ class Body {
       if (d >= g + 4) continue;                 // felt just before it is met
       const way = (a && a.rel.get(st)) || (b && b.rel.get(st));  // the body goes where its neighbours went
       if (way) { p.rel.set(st, way); continue; }
+      if (p.ground > 5 && p.ground >= top(st) - 1 && this.sideOf(st) >= 0) { p.rel.set(st, 1); continue; } // same height: just step across
       if (d === 0) {
         const e = [p.x - st.x, st.r - p.x, p.y - st.y, st.b - p.y], m = min(...e);
-        if (m > 9) { p.rel.set(st, st.fixed ? -1 : 1); continue; } // something appeared around it
+        if (m > 9) { p.rel.set(st, this.sideOf(st) || 1); continue; } // something appeared around it
         const k = e.indexOf(m); dx = [-1, 1, 0, 0][k]; dy = [0, 0, -1, 1][k];
         p.touch.push({ st, nx: dx, ny: dy, d: -m });
       } else p.touch.push({ st, nx: dx / d, ny: dy / d, d });
@@ -118,7 +136,7 @@ class Body {
     const bend = abs(wrap(atan2(a.y - p.y, a.x - p.x) - atan2(p.y - b.y, p.x - b.x)));
     const c = bend > .46 && p.touch.find(c => c.st && c.d < girth(p.i) * p.w + 1);
     p.snag = c ? (p.snag || 0) + h : 0;
-    if (p.snag > .1) { p.rel.set(c.st, c.st.fixed ? -1 : 1); p.snag = 0; }
+    if (p.snag > .1) { p.rel.set(c.st, this.sideOf(c.st) || 1); p.snag = 0; }
   }
 
   // Legs only know their own foot and their neighbours' rhythm.
@@ -211,12 +229,10 @@ class Body {
       const a = s[i - 1], b = s[i + 1], m = s[i];
       const dx = b.x - a.x, dy = b.y - a.y, d = hypot(dx, dy) || .01;
       const full = hypot(m.x - a.x, m.y - a.y) + hypot(b.x - m.x, b.y - m.y), least = full * cos(MAX_BEND / 2);
-      if (d < least) {
-        const e = (least - d) / d * .45;
-        a.x -= dx * e; a.y -= dy * e; b.x += dx * e; b.y += dy * e;
-        m.x += ((a.x + b.x) / 2 - m.x) * .3; m.y += ((a.y + b.y) / 2 - m.y) * .3;
-      }
-      const c = .012; m.x += ((a.x + b.x) / 2 - m.x) * c; m.y += ((a.y + b.y) / 2 - m.y) * c;
+      // Straighten: stiffly beyond the joint's limit, softly within it. Equal and opposite,
+      // so bending never pushes the animal anywhere.
+      const k = d < least ? .5 : .02, ux = ((a.x + b.x) / 2 - m.x) * k, uy = ((a.y + b.y) / 2 - m.y) * k;
+      m.x += ux * .5; m.y += uy * .5; a.x -= ux * .25; a.y -= uy * .25; b.x -= ux * .25; b.y -= uy * .25;
     }
     for (const p of s) for (const c of p.touch) {
       const r = girth(p.i) * p.w, d = c.d + (p.x - p.ox0) * c.nx + (p.y - p.oy0) * c.ny;
