@@ -6,7 +6,7 @@
 const C = globalThis.__centipede, { SCALE, N } = C;
 const { sin, cos, min, max, abs, hypot, floor, PI, exp, sqrt, pow, atan2 } = Math;
 const LIFT = .55, SUN = [.42, .6];              // height moves things up the screen; shadows fall down and to the right
-const CELL = 8, NEAR = 24;                      // size of a cell of trodden grass; points describing the creature
+const CELL = 8, TRUNK = N + 1, HORN = 8, NEAR = TRUNK + 2 * HORN;   // size of a cell of trodden grass; points describing the creature: back and head, then each tail horn
 const mix = (a, b, t) => a + (b - a) * t, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), step = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const dice = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -191,7 +191,7 @@ void main() {
   }
   sun = casting ? 1. : (lit(p, 3.) + lit(p + vec3(2.5, 1., 1.), 3.5) + lit(p + vec3(-2., 2., 1.), 3.5)) / 3.;
   if (!casting) sun *= texture(soil, vec2(a.x, a.y) / size).a;
-  if (close > .02) for (int i = 0; i < ${NEAR}; i++) { vec4 s = beast[i]; if (s.w > 0.) sun *= mix(.45, 1., smoothstep(s.w * .5, s.w * 1.7, length(p.xy - s.xy - (s.z - p.z) * vec2(${SUN})))); }   // it throws its shadow on the grass
+  if (close > .02) for (int i = 0; i < ${TRUNK}; i++) { vec4 s = beast[i]; if (s.w > 0.) sun *= mix(.45, 1., smoothstep(s.w * .5, s.w * 1.7, length(p.xy - s.xy - (s.z - p.z) * vec2(${SUN})))); }   // it throws its shadow on the grass
   dusk = casting ? 1. : 1. - .62 * palmShade(vec2(p.x, p.y - p.z * ${LIFT}));                    // the shadow of the hand
   P = p; Nn = n; uv = vec2(t, u); col = d.rgb; deep = clamp(p.z / d.w, 0., 1.);
   if (casting) { vec2 s = (p.xy + p.z * vec2(${SUN})) / size * 2. - 1.; gl_Position = vec4(s, 1. - p.z / 100., 1.); }
@@ -324,7 +324,7 @@ void main() {
   float leaf = smoothstep(.36, .66, a * .62 + b * .38), rim = length((uv - .5) * vec2(1., .9)); float dark = (1. - leaf) * .3 + smoothstep(.35, .75, rim) * .25;
   dark *= 1. - .6 * night;
   if (texture(press, p / size).w > .1) {                                                       // leaf shade lies along the curve of its back
-    float z = -1., in_ = 0.; for (int i = 0; i < ${NEAR}; i++) { vec4 s = beast[i]; if (s.w <= 0.) continue; float d = length(p - s.xy + vec2(0., s.z * ${LIFT})) / s.w; if (d < 1.15) { z = max(z, s.z + 2.5 * sqrt(max(0., 1. - d * d))); in_ = max(in_, smoothstep(1.15, .9, d)); } }
+    float z = -1., in_ = 0.; for (int i = 0; i < ${TRUNK}; i++) { vec4 s = beast[i]; if (s.w <= 0.) continue; float d = length(p - s.xy + vec2(0., s.z * ${LIFT})) / s.w; if (d < 1.15) { z = max(z, s.z + 2.5 * sqrt(max(0., 1. - d * d))); in_ = max(in_, smoothstep(1.15, .9, d)); } }
     if (z > 0.) { vec3 q = vec3(p.x, p.y + z * ${LIFT}, z); float l = 0.; for (int i = 0; i < 6; i++) { float e = float(i) * 2.4; l += lit(q + vec3(cos(e), sin(e), 0.) * (1. + float(i) * .4), 3.); } dark = dark + (1. - dark) * (1. - l / 6.) * .42 * in_ * (1. - .7 * night); }
   }
   o = vec4(vec3(.015, .05, .06) * dark + sunC * vec3(.55, .52, .4) * leaf * .055 * (1. - night) * smoothstep(.9, .1, length(uv - vec2(.25, .9))), dark);
@@ -527,7 +527,7 @@ function tread(dt) {
       tell(p.i, p.x, p.y, (p.h ?? p.z) + 9, C.girth(p.i) * p.w + (p.i ? 1.5 : 3)); if (p.i % 2 === 0) near(p.x * SCALE, p.y * SCALE);
       if (p.z < 7 && !(hand.out && onHand(p))) push(p.x * SCALE, p.y * SCALE, 27, .9, 9);
       if (!p.i) { const q = C.loc(p, 24, 0); tell(N, q.x, q.y, (p.h ?? 0) + 7, 19); }
-      if (p.i === N - 1) for (const k of [1, 2]) { const q = C.loc(p, -16 * k, 0); tell(N + k, q.x, q.y, (p.h ?? 0) + 5, 9 + k * 4); }
+      if (p.i === N - 1) live.body.prongs.forEach((w, k) => { for (let j = 0; j < HORN; j++) { const q = w.pts[j + 1], t = (j + 1) / w.n; tell(TRUNK + k * HORN + j, q.x, q.y, ((p.h ?? 0) + 4) * (1 - t * .8) + sin(t * PI) * (4 + 5 * (w.up || 0)), 5.5 - 3 * t); } });   // only the horns part the grass, not the gap between them
     }
   }
   if (hand.out && hand.z < 30) {                 // the hand lies on the grass, and presses it outwards
