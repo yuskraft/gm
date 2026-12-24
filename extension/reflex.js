@@ -316,7 +316,7 @@ class Reflex {
       if (hard.st && this.press > this.limit) {
         // It pushes on. Whether its head is raised or lowered just now decides: over, or under.
         const st = hard.st, under = st.fixed || (!st.pebble && this.pitch - this.fright * .6 - this.homeward * 1.5 + (want?.pull || 0) * 1.6 - (env ? env.aversion * max(0, env.here - .3) * .9 : 0) < .1); // food smells from above, light presses the head down
-        body.enter(st, under ? -1 : 1);
+        body.enter(st, under ? -1 : 1); if (under && this.fright < .25) this.peep = .75;
         this.used = 0; this.press = 0; this.limit = .12 + random() * .5;
       }
     } else this.press = max(0, this.press - h * .5);
@@ -329,6 +329,10 @@ class Reflex {
       return { turn: max(-9, min(9, want.turn)), speed: want.speed };
     }
     body.jaw = this.meal ? .12 : this.back > 0 && this.gape ? this.gape : null; body.snap = false;
+
+    // At the edge of the dark it stops, feels inside with its antennae, and then squeezes in slowly.
+    if (this.peep > 0) { this.peep -= h; this.mt = 0; body.alert = 1; if (this.peep > 0 && this.fright < .25 && this.back <= 0) return { turn: turn * .1, speed: 0 }; }
+    if (this.fold > 0 && this.fold < 6 && this.fright < .25 && [...head.rel.values()].includes(-1)) speed = min(speed, 46);
 
     // Wanting to move but not moving is frustrating: back out and try elsewhere.
     this.mt += h;

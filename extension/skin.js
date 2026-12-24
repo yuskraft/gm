@@ -346,7 +346,7 @@ class Skin {
     if (!this.fixed) { g.bufferData(g.ELEMENT_ARRAY_BUFFER, new Uint16Array(this.index), g.STATIC_DRAW); this.fixed = this.index.length; this.index = []; }
 
     const rects = new Float32Array(32), radii = new Float32Array(8);
-    this.stones.forEach((s, i) => { rects.set([s.x, s.y, s.r, s.b], i * 4); radii[i] = min(s.radius || 0, (s.r - s.x) / 2, (s.b - s.y) / 2); });
+    this.stones.forEach((s, i) => { const o = min(C.overlap || 0, (s.r - s.x) * .3, (s.b - s.y) * .3); rects.set([s.x + o, s.y + o, s.r - o, s.b - o], i * 4); radii[i] = max(0, min(s.radius || 0, (s.r - s.x) / 2, (s.b - s.y) / 2) - o); });
     const solid = (prog, shadow) => {
       g.useProgram(prog.p); g.uniform4f(prog.at('box'), ox / SCALE, oy / SCALE, this.size / SCALE, this.size / SCALE);
       g.uniform4fv(prog.at('stone'), rects); g.uniform1fv(prog.at('round_'), radii); g.uniform1i(prog.at('shadow'), shadow); 

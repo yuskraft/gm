@@ -260,14 +260,23 @@ void main() {
 // The ground as it looks this instant: moving shadows, tracks, and the hand if one lies there.
 // With a mask, only the stones the creature is beneath, drawn over it.
 const LIE = `${HEAD}
-in vec2 uv; out vec4 o; uniform sampler2D stuff, shape, tracks, gleam; uniform int mask;
+in vec2 uv; out vec4 o; uniform sampler2D stuff, shape, tracks, gleam; uniform int mask; uniform vec4 mouth[4]; uniform vec4 lips[4]; uniform float dpr;
 void main() {
-  ivec2 at = ivec2(gl_FragCoord.xy); vec4 q = texelFetch(stuff, at, 0), g = texelFetch(shape, at, 0); int id = int(q.a * 16. + .5); if (mask >= 0 && (id == 0 || (mask >> id & 1) == 0)) discard;
+  ivec2 at = ivec2(gl_FragCoord.xy); if (mask >= 0) at.y = max(0, at.y - int(lips[0].w * dpr + .5)); vec4 q = texelFetch(stuff, at, 0), g = texelFetch(shape, at, 0); int id = int(q.a * 16. + .5);
+  // Where the body goes in, the stone has a dark hollow beneath its edge. mouth: place and way in; lips: half width, depth, how open.
+  vec2 M = vec2(uv.x, 1. - uv.y) * size; float hole = 0., depth = 0., brow = 0.;
+  for (int i = 0; i < 4; i++) { if (lips[i].z < .02) continue; vec2 e = M - mouth[i].xy, d = mouth[i].zw; float a = dot(e, d), rough = (vn(M * .22) - .5) * 7., b = max(0., abs(d.x * e.y - d.y * e.x) + rough), w = lips[i].x * lips[i].z, D = lips[i].y * lips[i].z;
+    float k = smoothstep(1.12, .72, pow(pow(b / w, 2.6) + pow(max(a, 0.) / D, 2.6), 1. / 2.6)) * step(-D * 1.6, a); if (k > hole) { hole = k; depth = clamp((a + 4.) / D, 0., 1.); }
+    brow = max(brow, lips[i].z * smoothstep(1.5, .5, b / w) * smoothstep(-19., -1., a) * smoothstep(D, 0., a)); }
+  bool rock = id > 0 && (mask < 0 || (mask >> id & 1) == 1);
+  if (mask >= 0) { float dark = rock ? mix(.3, .93, smoothstep(0., .8, depth)) : .5 * brow; if (!rock) { if (dark < .01) discard; o = vec4(0., 0., 0., dark); return; } if (hole > .98) { o = vec4(0., 0., 0., dark); return; } }
   vec4 h = above >= 0. ? texelFetch(mitt, at, 0) : vec4(0.); if (h.a > .995) { o = h; return; }
   vec2 G = vec2(uv.x, 1. - uv.y) * size, p = G + vec2(0., g.a * 40. * ${LIFT}); vec3 c = q.rgb * q.rgb, n = vec3(g.xy * 2. - 1., 0.); 
   if (id == 0) { vec2 e = vec2(1., 0.) / size, t = p / size; float k = texture(tracks, t).r; if (k > .003) { n.xy += vec2(texture(tracks, t + e.xy * vec2(1., 0.)).r - texture(tracks, t - e.xy * vec2(1., 0.)).r, texture(tracks, t + vec2(0., 1. / size.y)).r - texture(tracks, t - vec2(0., 1. / size.y)).r) * 1.5; c *= 1. - .3 * k; } }
   n = normalize(vec3(n.xy, sqrt(max(.05, 1. - dot(n.xy, n.xy))))); vec2 far = texture(gleam, uv).rg; float open = far.r, hush = 1. - .75 * far.g;
   vec3 r = c * (sunC * max(dot(n, normalize(vec3(-.42, -.6, 1.))), 0.) * g.b * mix(.12, 1., open) * hush + skyC * (n.z * .5 + .5) * mix(.55, 1., open) * (.4 + .6 * hush) + sunC * vec3(.04, .055, .03) * (1. - n.z));
+  if (rock) r *= mix(1., .05, hole); else r *= 1. - .62 * brow;
+  if (mask >= 0) { float dark = mix(.3, .93, smoothstep(0., .8, depth)), k = 1. - hole; o = vec4(film(r) * k, mix(dark, 1., k)); return; }
   o = vec4(film(r) * (1. - h.a) + h.rgb, 1.);
 }`;
 // How much sun reaches the ground, and how much the hand keeps from it. Soft, so a quarter of the points will do.
@@ -507,6 +516,29 @@ function bring(live) {
   };
 }
 
+// ---------- under stones ----------
+// Where along its length does the body pass beneath the edge of a stone? There the stone is hollow, and rides up a little.
+const mouths = [], gape = new Float32Array(16), brim = new Float32Array(16); let heave = 0;
+function burrow(dt, now) {
+  const b = C.live?.body, found = [];
+  if (b && b.held < 0 && !hand.out) {
+    const s = b.seg, way = p => [...p.rel].find(([st, w]) => w < 0 && st.el?.dataset.i)?.[0], h = s[0], e = s[N - 1];
+    const line = [[C.loc(h, 62, 0), h], [C.loc(h, 34, 0), h], ...s.map(p => [p, p]), [C.loc(e, -45, 0), e], [C.loc(e, -85, 0), e]].map(([q, p]) => ({ x: q.x * SCALE, y: (q.y - (p.h ?? 0) * LIFT) * SCALE, r: C.girth(p.i) * SCALE, st: way(p) }));
+    for (let i = 0; i < line.length - 1 && found.length < 4; i++) {
+      const p = line[i], q = line[i + 1], st = p.st || q.st; if (!st) continue; const n = Math.ceil(hypot(q.x - p.x, q.y - p.y) / 1.5); let was = behind(p.x, p.y);
+      for (let k = 1; k <= n; k++) { const x = mix(p.x, q.x, k / n), y = mix(p.y, q.y, k / n), is = behind(x, y); if (is !== was) { const l = hypot(q.x - p.x, q.y - p.y) || 1, d = is ? 1 : -1; found.push({ x, y, dx: (q.x - p.x) / l * d, dy: (q.y - p.y) / l * d, r: max(9, (p.r + q.r) / 2), st, front: i }); was = is; } }
+    }
+  }
+  for (const m of mouths) m.on = false;
+  for (const f of found) {                       // an opening stays itself while the body slides through it
+    const m = mouths.find(m => !m.on && m.st === f.st && hypot(m.x - f.x, m.y - f.y) < 40), k = min(1, dt * 14); if (!m) { if (mouths.length < 4) mouths.push({ ...f, on: true, k: 0 }); continue; }
+    m.on = true; m.x = mix(m.x, f.x, k); m.y = mix(m.y, f.y, k); const dx = mix(m.dx, f.dx, k), dy = mix(m.dy, f.dy, k), l = hypot(dx, dy) || 1; m.dx = dx / l; m.dy = dy / l; m.r = mix(m.r, f.r, k);
+  }
+  for (const m of [...mouths]) { m.k += ((m.on ? 1 : 0) - m.k) * min(1, dt * (m.on ? 9 : 6)); if (!m.on && m.k < .03) mouths.splice(mouths.indexOf(m), 1); }
+  const want = mouths.some(m => m.on) ? 1.6 + .7 * min(1, abs(b.speed) / 70) * sin(now / 95) : b?.seg.some(p => p.under) ? .8 : 0; heave += (want - heave) * min(1, dt * 7);
+  gape.fill(0); brim.fill(0); mouths.forEach((m, i) => { gape.set([m.x, m.y, m.dx, m.dy], i * 4); brim.set([m.r + 11, 13, m.k, 0], i * 4); }); brim[3] = heave;
+}
+
 // ---------- touch ----------
 // Bodies push the grass aside; it stands up again slowly.
 function tread(dt) {
@@ -524,7 +556,7 @@ function tread(dt) {
     const s = live.body.seg, tell = (k, x, y, z, r) => beast.set([x * SCALE, y * SCALE, z * SCALE, r * SCALE], k * 4);
     for (const p of s) {
       let under = false; for (const [st, way] of p.rel) if (way < 0) { under = true; if (st.el?.dataset.i) hidden |= 2 << +st.el.dataset.i; }
-      p.under = under; if (under) continue;
+      p.under = under; if (under && !mouths.some(m => hypot(m.x - p.x * SCALE, m.y - p.y * SCALE) < 17)) continue;
       tell(p.i, p.x, p.y, (p.h ?? p.z) + 9, C.girth(p.i) * p.w + (p.i ? 1.5 : 3)); if (p.i % 2 === 0) near(p.x * SCALE, p.y * SCALE);
       if (p.z < 7 && !(hand.out && onHand(p))) push(p.x * SCALE, p.y * SCALE, 27, .9, 9);
       if (!p.i) { const q = C.loc(p, 24, 0); tell(N, q.x, q.y, (p.h ?? 0) + 7, 19); }
@@ -575,7 +607,7 @@ let last = 0, lost = false, wait = 0, count = 0, wear = 0;
 function frame(now) {
   requestAnimationFrame(frame); const dt = min(.05, (now - last) / 1000); last = now; if (!g || lost || dt <= 0) return;
   slow += ((dt > .021 ? 1 : 0) - slow) * .015; if (slow > .6 && (samples > 2 || share > .4)) { if (samples > 2) { samples = 2; smooth(); } else share *= .8; slow = 0; }   // rougher edges, then thinner grass, rather than a stutter
-  const t = now / 1000; count++; pass(dt, now); if (hand.out) flex(dt, now); tread(dt); stroke(dt); mouse.vx *= exp(-dt * 9); mouse.vy *= exp(-dt * 9);
+  const t = now / 1000; count++; pass(dt, now); if (hand.out) flex(dt, now); burrow(dt, now); tread(dt); stroke(dt); mouse.vx *= exp(-dt * 9); mouse.vy *= exp(-dt * 9);
   C.prey?.draw(); C.sound?.air(noise(W * .1 - t * 12.4, H * .1 - t * 4, 0), sky.night);
   g.disable(g.BLEND); g.disable(g.DEPTH_TEST); g.clearColor(0, 0, 0, 0);
   if (hand.out && hand.ready) {
@@ -588,11 +620,11 @@ function frame(now) {
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); wear += dt;
   if (prints.length || wear > .35) { onto_([tex.tracks], W, H); if (wear > .35) { wear = 0; g.blendEquation(g.FUNC_REVERSE_SUBTRACT); full(pro.fade, t, ['tracks']); g.blendEquation(g.FUNC_ADD); } dots(prints, false, t, ['tracks']); prints = []; }
   // The ground, with all that lies on it, goes to the canvas beneath the creature.
-  g.disable(g.BLEND); onto_([tex.gleam], W, H); full(pro.reach, t, ['gleam']); onto_(null); full(pro.lie, t, [], q => g.uniform1i(q.at('mask'), -1)); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+  g.disable(g.BLEND); onto_([tex.gleam], W, H); full(pro.reach, t, ['gleam']); onto_(null); full(pro.lie, t, [], q => { g.uniform1i(q.at('mask'), -1); g.uniform4fv(q.at('mouth'), gape); g.uniform4fv(q.at('lips'), brim); }); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
   dots(loose.flatMap(q => [[q.x + q.r * .5, q.y + q.r * .7, q.r * 1.5, .5, 0, 0, 0, 0], [q.x, q.y - q.r * .3, q.r * 1.15, q.seed, ...q.tone, 1]]), true, t); dots(shades, true, t); below.transferFromImageBitmap(stage.transferToImageBitmap());
   onto_([tex.front], W >> 3, H >> 3, 'own'); g.disable(g.BLEND); g.enable(g.DEPTH_TEST); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); grow(t, false, true);
   g.disable(g.DEPTH_TEST); onto_([tex.soft], W >> 3, H >> 3); full(pro.blur, t); onto_([tex.haze], W, H); full(pro.air, t);
-  onto_(null); g.bindFramebuffer(g.FRAMEBUFFER, pro.fine); g.disable(g.DEPTH_TEST); g.disable(g.BLEND); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); if (hidden) full(pro.lie, t, [], q => g.uniform1i(q.at('mask'), hidden)); g.enable(g.DEPTH_TEST); grow(t, false);
+  onto_(null); g.bindFramebuffer(g.FRAMEBUFFER, pro.fine); g.disable(g.DEPTH_TEST); g.disable(g.BLEND); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); if (hidden) full(pro.lie, t, [], q => { g.uniform1i(q.at('mask'), hidden); g.uniform4fv(q.at('mouth'), gape); g.uniform4fv(q.at('lips'), brim); }); g.enable(g.DEPTH_TEST); grow(t, false);
   g.invalidateFramebuffer(g.FRAMEBUFFER, [g.DEPTH_ATTACHMENT]); g.bindFramebuffer(g.READ_FRAMEBUFFER, pro.fine); g.bindFramebuffer(g.DRAW_FRAMEBUFFER, null); g.blitFramebuffer(0, 0, stage.width, stage.height, 0, 0, stage.width, stage.height, g.COLOR_BUFFER_BIT, g.NEAREST); g.invalidateFramebuffer(g.READ_FRAMEBUFFER, [g.COLOR_ATTACHMENT0]); onto_(null);
   g.disable(g.DEPTH_TEST); g.enable(g.BLEND); full(pro.last, t); use(pro.mote, t); g.bindVertexArray(pro.none); g.drawArrays(g.POINTS, 0, 46); upper.transferFromImageBitmap(stage.transferToImageBitmap());
 }
@@ -615,6 +647,7 @@ arm.src = C.palm;
   // Among tall grass it is dim and damp.
   const air = C.live.climate, light = air.light, damp = air.damp, grass = (x, y) => x > 0 && y > 0 && x * SCALE < W && y * SCALE < H ? thick(x * SCALE, y * SCALE) : 0;
   air.light = (x, y, rel) => light.call(air, x, y, rel) * (1 - .6 * grass(x, y)); air.damp = (x, y, rel) => min(1, damp.call(air, x, y, rel) + .35 * grass(x, y));
+  if (g) C.overlap = 18 / SCALE;                                                               // the stones hide it themselves: see LIE
   C.prey = new C.Prey(C.live.terrain, (x, y, m) => inside(x * SCALE, y * SCALE, m * SCALE), (x, y) => x < 0 || y < 0 || x * SCALE > W || y * SCALE > H ? 1 : 1 - thick(x * SCALE, y * SCALE));
   document.documentElement.append(C.prey.host);
   if (hand.ready) bring(C.live);

@@ -51,7 +51,7 @@ class Body {
   }
 
   home(p, side, fold, lead) {
-    const reach = (43 - abs(p.i - 9) * .9) * fold;
+    const reach = (43 - abs(p.i - 9) * .9) * fold * (1 - .42 * (p.tuck || 0));   // legs are drawn in under a low roof
     return loc(p, 15 - p.i * 2.1 + lead, side * max(reach, girth(p.i) * p.w + 2));
   }
 
@@ -272,7 +272,8 @@ class Body {
         const lat = -sin(p.a) * c.nx + cos(p.a) * c.ny, room = max(0, c.d) * abs(lat);
         if (lat > .25) left = min(left, room); else if (lat < -.25) right = min(right, room);
       }
-      const want = left < g && right < g ? clamp((left + right) / 2 / g - .04, MIN_W, 1) : 1;
+      const low = [p, f, b].some(q => { for (const way of q.rel.values()) if (way < 0) return true; return false; }) ? 1 : 0; p.tuck = (p.tuck || 0) + (low - (p.tuck || 0)) * min(1, h * 7);
+      const want = left < g && right < g ? clamp((left + right) / 2 / g - .04, MIN_W, 1) : 1 - .18 * p.tuck;
       p.w += (want - p.w) * min(1, h * (want < p.w ? 26 : 6));
 
       p.ground = 0;
