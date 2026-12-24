@@ -1,5 +1,5 @@
 'use strict';
-const FILES = ['terrain.js', 'scent.js', 'climate.js', 'body.js', 'mind.js', 'reflex.js', 'skin.js', 'draw.js', 'main.js'];
+const FILES = ['terrain.js', 'scent.js', 'climate.js', 'body.js', 'mind.js', 'reflex.js', 'ink.js', 'skin.js', 'draw.js', 'main.js'];
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {

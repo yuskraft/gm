@@ -44,6 +44,7 @@ void main() { o = vec4(.055, .04, .03, 1.) * (texture(a, t).r * k.x + texture(b,
 
 const FRAG = `${COMMON}
 in vec3 P, Q; in vec2 T, G; flat in float M, K; in float A; in vec4 B; out vec4 o;
+uniform sampler2D tag; uniform vec3 mood;       // the tattoo; its glow, its glitch, and time
 uniform vec3 side;                              // which way the page is brighter, and how bright it is here
 float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -67,7 +68,7 @@ void main() {
   float c = cover(G, K); if (c < .01) discard;
   int m = int(M); float seed = fract(M) * 97.; vec3 n = normalize(Q + vec3(0., 0., 1e-4)), v = normalize(vec3(0., ${LIFT}, 1.)), l = normalize(vec3(-.42, -.6, 1.));
   vec3 bone = rgb(217., 209., 191.), flank = rgb(176., 165., 142.), limb = rgb(152., 141., 119.), far = rgb(133., 123., 103.), ink = rgb(27., 25., 21.), red = rgb(184., 52., 47.);
-  vec3 col; float glint = 0., h = 0., gloss = .5, thin = 0., ao = A;
+  vec3 col, neon = vec3(0.); float glint = 0., h = 0., gloss = .5, thin = 0., ao = A;
   if (m == ${PLATE} || m == ${HEAD}) {
     float s = abs(T.y), q = B.w, px = fwidth(T.x) + fwidth(T.y), d;
     if (m == ${PLATE}) {
@@ -94,7 +95,13 @@ void main() {
     col *= mix(.8, 1., smoothstep(0., 3.4, d));                                                // worn, and darker towards the seams
     gloss = .4 + .5 * age;                                          // bone is never one flat colour
     h -= .75 * (1. - smoothstep(0., 3., d));                                                  // the lip of the plate is rounded off
-    float line = smoothstep(px * .5, -px * .5, d - .15); col = mix(col, ink, line); gloss *= 1. - line;
+    if (m == ${PLATE}) {                                                                       // ink under the surface, worn where the bone is
+      vec2 at = vec2((float(int(fract(M) * 32. + .5)) * 17. - 7. - T.x) / 340., .5 - T.y / q * .44);
+      float slice = floor(at.y * 7.) + floor(mood.z * 14.) * 3.; at.x += (hash(vec2(slice, 3.)) - .5) * .05 * mood.y * step(.55, hash(vec2(slice, 9.)));   // fear tears it sideways
+      vec4 t = texture(tag, at, -.6); vec3 raw = t.rgb / max(t.a, .01), ink = pow(raw, vec3(2.2)); float cover_ = t.a * (.8 + .2 * age);
+      col = mix(col, ink * (.8 + .3 * age), cover_); neon = ink * cover_ * smoothstep(.25, .8, max(raw.r, max(raw.g, raw.b)) - min(raw.r, min(raw.g, raw.b)));
+    }
+    float line = smoothstep(px * .5, -px * .5, d - .15); neon *= 1. - line; col = mix(col, ink, line); gloss *= 1. - line;
   } else if (m == ${LEG}) { float t = T.x; col = mix(far, limb, smoothstep(.34, .4, t)); thin = .5; gloss = .45; ao *= 1. - .3 * smoothstep(.035, 0., min(abs(t - .37), abs(t - .7))); }
   else if (m == ${FEELER}) { col = limb; thin = .5; gloss = .4; }
   else if (m == ${PRONG}) { col = mix(bone, red, smoothstep(.89, .91, T.x)); thin = .35; gloss = .6; }
@@ -114,7 +121,7 @@ void main() {
   vec3 w = reflect(-v, n); float s = max(dot(w, l), 0.), f = .04 + .5 * pow(1. - max(dot(n, v), 0.), 4.);
   r += (vec3(1., .98, .94) * (pow(s, 26. + 50. * gloss) * gloss * .6 + pow(s, 7.) * .05) * mix(.75, 1., day)) * roof * ao;
   r += mix(page * .8, vec3(.6, .66, .74) * mix(.55, 1., day), smoothstep(-.2, .7, w.z)) * f * gloss * ao * mix(.5, 1., roof);
-  r += glint * .55 * roof;
+  r += glint * .55 * roof + neon * mood.x * mix(1.1, .12, day);                                // it glows where the page is dark
   o = vec4(pow(min(r, 1.), vec3(1. / 2.2)), 1.) * c;
 }`;
 
@@ -141,6 +148,9 @@ class Skin {
       const at = {}; return { p, at: n => at[n] ??= g.getUniformLocation(p, n) };
     };
     this.solid = make(VERT, FRAG); this.dark = make(VERT, DARK); this.blur = make(FULL, BLUR); this.cast = make(FULL, CAST);
+    this.tag = g.createTexture(); g.bindTexture(g.TEXTURE_2D, this.tag); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, C.ink()); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); g.generateMipmap(g.TEXTURE_2D);
+    for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
     this.data ||= new Float32Array(MOST * ROW); this.count = 0; this.index = []; this.fixed = 0;
     this.vao = g.createVertexArray(); g.bindVertexArray(this.vao);
     this.vbo = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, this.vbo); g.bufferData(g.ARRAY_BUFFER, this.data.byteLength, g.DYNAMIC_DRAW);
@@ -269,7 +279,7 @@ class Skin {
     const V = [0, .15, .3, .45, .56, .62, .68, .78, .9, 1], cols = V.length * 2 - 1, U = [0, .06, .16, .35, .55, .75, .9, 1];
     const side = j => { const k = j - V.length + 1; return (k < 0 ? -1 : 1) * V[abs(k)]; }, line = (x, a, b, c) => x < .62 ? a + (b - a) * x / .62 : b + (c - b) * (x - .62) / .38;
     const here = (i, j) => { const v = side(j), x = abs(v), front = line(x, 10, 9, 3) + 1.3, back = line(x, -9, -7.4, -12) - 1.3, u = U[i]; return [front + (back - front) * u, v * (q + 1.3) * (1 + .12 * u), x, u]; };
-    this.sheet(U.length, cols, PLATE + p.i * .37 % .95, (i, j) => {
+    this.sheet(U.length, cols, PLATE + p.i / 32, (i, j) => {
       const [d, m, x, u] = here(i, j); o.a = p.a + (d > 0 ? da : db) * min(1, abs(d) / 9); const g = loc(o, d * c, m);
       const arch = x < .6 ? 1 - .3 * (x / .6) * (x / .6) : .7 - .66 * pow((x - .6) / .4, 1.25);
       return [g.x, g.y, p.h + 4 + high * arch + (u - .5) * 2.6 + d * tilt * .8 + m * p.roll];
@@ -338,7 +348,11 @@ class Skin {
     this.stones.forEach((s, i) => { rects.set([s.x, s.y, s.r, s.b], i * 4); radii[i] = min(s.radius || 0, (s.r - s.x) / 2, (s.b - s.y) / 2); });
     const solid = (prog, shadow) => {
       g.useProgram(prog.p); g.uniform4f(prog.at('box'), ox / SCALE, oy / SCALE, this.size / SCALE, this.size / SCALE);
-      g.uniform4fv(prog.at('stone'), rects); g.uniform1fv(prog.at('round_'), radii); g.uniform1i(prog.at('shadow'), shadow); if (!shadow) g.uniform3fv(prog.at('side'), this.side);
+      g.uniform4fv(prog.at('stone'), rects); g.uniform1fv(prog.at('round_'), radii); g.uniform1i(prog.at('shadow'), shadow); 
+      if (!shadow) {
+        g.uniform3fv(prog.at('side'), this.side); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, this.tag); g.uniform1i(prog.at('tag'), 2);
+        g.uniform3f(prog.at('mood'), .75 + .25 * sin(this.breath), max(0, (body.raise || 0) - .15) * (sin(body.time * 5) + sin(body.time * 13.7) > .3 ? 1 : 0), body.time % 100);
+      }
       g.bindVertexArray(this.vao); g.drawElements(g.TRIANGLES, this.fixed, g.UNSIGNED_SHORT, 0);
     };
     const T = this.tex, into = t => { g.bindFramebuffer(g.FRAMEBUFFER, t ? t.f : null); g.viewport(0, 0, t ? this.half : px, t ? this.half : px); };
