@@ -8,9 +8,11 @@
   body { background: #97a56c; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .rock { position: absolute; background: #a6a392; }
-  .crumb { position: absolute; font: 700 19px/1 Georgia, serif; color: #f3e7c0; text-shadow: 0 1px 1px #2b1d0ecc, 1px 3px 4px #2b1d0e88; white-space: pre; user-select: none; }
-  .hand { position: fixed; inset: 0; z-index: 2; pointer-events: none; visibility: hidden; }
-  .hand img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; filter: brightness(.93) saturate(1.06) sepia(.08); }
+  .crumb { position: absolute; font: 700 19px/1 Georgia, serif; color: var(--crumb, #f3e7c0); text-shadow: 0 1px 1px #2b1d0ecc, 1px 3px 4px #2b1d0e88; white-space: pre; user-select: none; }
+  .panel { position: fixed; right: 26px; bottom: 26px; z-index: 2147483647; display: flex; gap: 10px; }
+  .panel button { width: 40px; height: 40px; padding: 9px; border: 1px solid #ffffff59; border-radius: 50%; color: #fff; background: #1c2a1c80; backdrop-filter: blur(8px); cursor: pointer; opacity: .75; transition: opacity .2s; }
+  .panel button:hover, .panel button:focus-visible { opacity: 1; } .panel button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .panel [aria-pressed=false] .waves { opacity: .25; }
   /* The glass wall, looked down on from above. */
   .glass { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; border-radius: 20px;
     box-shadow: 0 0 0 40px #20261f, inset 0 0 0 1.5px #f4fff4b0, inset 0 0 0 9px #cfe8dc30, inset 0 0 0 10px #f4fff466, inset 3px 4px 16px 9px #ffffff22, inset 0 0 60px 6px #0e1f1470; }
@@ -19,6 +21,6 @@
 <body>
 <script src="extension/terrain.js"></script><script src="extension/scent.js"></script><script src="extension/climate.js"></script><script src="extension/body.js"></script><script src="extension/mind.js"></script><script src="extension/reflex.js"></script>
 <script src="extension/ink.js"></script><script src="extension/skin.js"></script><script src="extension/draw.js"></script><script src="extension/main.js"></script>
-<script src="hand.js"></script><script src="terrarium.js"></script>
+<script src="hand.js"></script><script src="terrarium-sound.js"></script><script src="terrarium.js"></script>
 </body>
 </html>

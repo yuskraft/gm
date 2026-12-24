@@ -45,6 +45,7 @@ void main() { o = vec4(.055, .04, .03, 1.) * (texture(a, t).r * k.x + texture(b,
 const FRAG = `${COMMON}
 in vec3 P, Q; in vec2 T, G; flat in float M, K; in float A; in vec4 B; out vec4 o;
 uniform sampler2D tag; uniform vec3 mood;       // the tattoo; its glow, its glitch, and time
+uniform vec3 warm, cool;                        // colour of the lamp and of the sky; white unless the page says otherwise
 uniform vec3 side;                              // which way the page is brighter, and how bright it is here
 float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -113,15 +114,15 @@ void main() {
   // Light: a high soft lamp, open sky, and the page itself shining back from below.
   float day = side.z, d = dot(n, l), lit = max(d, 0.), soft = max((d + .5) / 1.5, 0.), up = n.z * .5 + .5;
   float roof = mix(.22, 1., smoothstep(-2., 34., edge(G + vec2(-4., -6.), K)));                // the shade of what it is about to go under
-  vec3 page = B.rgb, lamp = vec3(1.03, 1., .95) * mix(.5, .74, day);
-  vec3 light = lamp * 1.12 * mix(lit, soft, .15) * roof + vec3(.92, .97, 1.05) * mix(.2, .3, day) * up * mix(.6, 1., roof)
-    + page * (1. - up) * 1.15 * ao + page * max(dot(n.xy, side.xy), 0.) * .6 + vec3(.05);
+  vec3 page = B.rgb, lamp = vec3(1.03, 1., .95) * mix(.5, .74, day) * warm;
+  vec3 light = lamp * 1.12 * mix(lit, soft, .15) * roof + vec3(.92, .97, 1.05) * cool * mix(.2, .3, day) * up * mix(.6, 1., roof)
+    + page * (1. - up) * 1.15 * ao + page * max(dot(n.xy, side.xy), 0.) * .6 + vec3(.05) * cool;
   vec3 r = col * light * ao;
   r += col * mix(vec3(1.), page, .5) * thin * (1. - lit) * .28 * mix(.4, 1., day) * roof;       // thin limbs let light through
   vec3 w = reflect(-v, n); float s = max(dot(w, l), 0.), f = .04 + .5 * pow(1. - max(dot(n, v), 0.), 4.);
-  r += (vec3(1., .98, .94) * (pow(s, 26. + 50. * gloss) * gloss * .6 + pow(s, 7.) * .05) * mix(.75, 1., day)) * roof * ao;
-  r += mix(page * .8, vec3(.6, .66, .74) * mix(.55, 1., day), smoothstep(-.2, .7, w.z)) * f * gloss * ao * mix(.5, 1., roof);
-  r += glint * .55 * roof + neon * mood.x * mix(1.1, .12, day);                                // it glows where the page is dark
+  r += warm * (vec3(1., .98, .94) * (pow(s, 26. + 50. * gloss) * gloss * .6 + pow(s, 7.) * .05) * mix(.75, 1., day)) * roof * ao;
+  r += mix(page * .8, vec3(.6, .66, .74) * cool * mix(.55, 1., day), smoothstep(-.2, .7, w.z)) * f * gloss * ao * mix(.5, 1., roof);
+  r += glint * .55 * roof * warm + neon * mood.x * mix(1.1, .12, day);                                // it glows where the page is dark
   o = vec4(pow(min(r, 1.), vec3(1. / 2.2)), 1.) * c;
 }`;
 
@@ -350,7 +351,7 @@ class Skin {
       g.useProgram(prog.p); g.uniform4f(prog.at('box'), ox / SCALE, oy / SCALE, this.size / SCALE, this.size / SCALE);
       g.uniform4fv(prog.at('stone'), rects); g.uniform1fv(prog.at('round_'), radii); g.uniform1i(prog.at('shadow'), shadow); 
       if (!shadow) {
-        g.uniform3fv(prog.at('side'), this.side); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, this.tag); g.uniform1i(prog.at('tag'), 2);
+        g.uniform3fv(prog.at('side'), this.side); g.uniform3fv(prog.at('warm'), C.sky?.warm || [1, 1, 1]); g.uniform3fv(prog.at('cool'), C.sky?.cool || [1, 1, 1]); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, this.tag); g.uniform1i(prog.at('tag'), 2);
         g.uniform3f(prog.at('mood'), .75 + .25 * sin(this.breath), max(0, (body.raise || 0) - .15) * (sin(body.time * 5) + sin(body.time * 13.7) > .3 ? 1 : 0), body.time % 100);
       }
       g.bindVertexArray(this.vao); g.drawElements(g.TRIANGLES, this.fixed, g.UNSIGNED_SHORT, 0);
@@ -368,7 +369,7 @@ class Skin {
 
     into(null); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
     g.useProgram(this.cast.p); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, T[0].t); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, T[3].t);
-    g.uniform1i(this.cast.at('a'), 0); g.uniform1i(this.cast.at('b'), 1); g.uniform2f(this.cast.at('k'), .36, .34); g.bindVertexArray(this.none); g.drawArrays(g.TRIANGLES, 0, 3);
+    g.uniform1i(this.cast.at('a'), 0); g.uniform1i(this.cast.at('b'), 1); g.uniform2f(this.cast.at('k'), .36 * (C.sky?.shade ?? 1), .34 * (C.sky?.shade ?? 1)); g.bindVertexArray(this.none); g.drawArrays(g.TRIANGLES, 0, 3);
     g.enable(g.DEPTH_TEST); g.depthFunc(g.LEQUAL); solid(this.solid, false);
   }
 }
