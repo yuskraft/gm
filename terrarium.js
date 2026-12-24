@@ -166,7 +166,7 @@ float lit(vec3 p, float bias) { return texture(veil, vec3((p.xy + p.z * vec2(${S
 const GROW = `${HEAD}
 layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c; layout(location=3) in vec4 d;
 uniform float rows, wind; uniform bool casting; uniform sampler2D comb; uniform vec3 combAt; uniform vec4 beast[${NEAR}];
-out vec3 P, Nn, col; out vec2 uv; out float sun, deep, gust; out vec3 shine; out float dusk; flat out float kind, close, seed;
+out vec3 P, Nn, col; out vec2 uv; out float sun, deep, gust; out float dusk; flat out float kind, close, seed;
 void main() {
   float t = float(gl_VertexID / 2) / (rows - 1.), u = float(gl_VertexID & 1) * 2. - 1., e = b.w - c.x * t, cy = cos(b.x), sy = sin(b.x); kind = c.z; seed = a.w;
   vec3 p = vec3(a.xy + b.y / c.x * (sin(b.w) - sin(e)) * vec2(cy, sy), a.z + b.y / c.x * (cos(e) - cos(b.w)));
@@ -181,7 +181,7 @@ void main() {
   p += S * u * w * b.z; if (kind == 1. || kind == 5.) p.z += u * u * w * b.z * .28;
   // Wind and passing bodies move whatever is at a place, more the higher it stands.
   float high = max(p.z, 0.), k = pow(high / 26., 1.35); gust = 0.;
-  close = 0.; shine = vec3(0.);
+  close = 0.;
   {
     vec2 way = normalize(vec2(1., .32)); float g = n4(p.xy * .2 - way * time * 13., 0), f = n4(p.xy * .75 - way * time * 34. + a.w * 9., 1);
     gust = smoothstep(.4, .95, g); vec2 m = (way * (g * 9. - 2.5 + (f - .5) * 6.) + vec2(-way.y, way.x) * (n4(p.yx * .5 + time * 11., 2) - .5) * 6.) * wind * min(k, 2.6) * (kind == 5. ? .15 : kind == 1. ? .45 : 1.);
@@ -191,8 +191,7 @@ void main() {
   }
   sun = casting ? 1. : (lit(p, 3.) + lit(p + vec3(2.5, 1., 1.), 3.5) + lit(p + vec3(-2., 2., 1.), 3.5)) / 3.;
   if (!casting) sun *= texture(soil, vec2(a.x, a.y) / size).a;
-  if (close > .02) for (int i = 0; i < ${NEAR}; i++) { vec4 s = beast[i]; if (s.w > 0.) sun *= mix(.45, 1., smoothstep(s.w * .5, s.w * 1.7, length(p.xy - s.xy - (s.z - p.z) * vec2(${SUN}))));
-    if (night > .05 && s.w > 0. && i > 0 && i < ${N}) { float d = length(p.xy - s.xy) - s.w; shine += (i < 5 ? vec3(1., .55, .08) : i < 9 ? vec3(1., .12, .5) : i < 15 ? vec3(0., .62, .8) : vec3(.3, .16, 1.)) * exp(-max(d, 0.) * .075) * .16 * night; } }   // it throws its shadow on the grass
+  if (close > .02) for (int i = 0; i < ${NEAR}; i++) { vec4 s = beast[i]; if (s.w > 0.) sun *= mix(.45, 1., smoothstep(s.w * .5, s.w * 1.7, length(p.xy - s.xy - (s.z - p.z) * vec2(${SUN})))); }   // it throws its shadow on the grass
   dusk = casting ? 1. : 1. - .62 * palmShade(vec2(p.x, p.y - p.z * ${LIFT}));                    // the shadow of the hand
   P = p; Nn = n; uv = vec2(t, u); col = d.rgb; deep = clamp(p.z / d.w, 0., 1.);
   if (casting) { vec2 s = (p.xy + p.z * vec2(${SUN})) / size * 2. - 1.; gl_Position = vec4(s, 1. - p.z / 100., 1.); }
@@ -200,7 +199,7 @@ void main() {
 }`;
 const SHADE = `${HEAD}
 in vec3 P, Nn, col; in vec2 uv; in float sun, deep, gust; flat in float kind, close, seed; out vec4 o;
-uniform bool casting; uniform vec4 beast[${NEAR}]; in vec3 shine; in float dusk;
+uniform bool casting; uniform vec4 beast[${NEAR}]; in float dusk;
 void main() {
   if (kind == 1. && seed > .55) { float worn = vn(uv * vec2(7., 2.2) + seed * 40.) * .65 + vn(uv * vec2(17., 5.) + seed * 90.) * .35; if (worn + abs(uv.y) * .16 > .9 - (seed - .55) * .28) discard; }   // something has been eating these
   if (casting) { o = vec4(1.); return; }
@@ -224,7 +223,7 @@ void main() {
   if (kind == 0. && seed > .9) { drop = dew * smoothstep(.09, .03, abs(t - .74)); s = max(s, drop * 1.7); gloss = mix(gloss, .8, drop); }
   vec3 light = sunC * max((w + .35) / 1.35, 0.) * sun + skyC * (n.z * .4 + .6);
   vec3 r = c * light * ao + c * sunC * vec3(.63, .67, .35) * thin * (.25 + .5 * t) * sun * ao;            // light coming through
-  r += c * shine * (kind == 3. ? 1.2 : 5.) + shine * .04; r += sunC * .58 * s * gloss * sun * ao; if (kind == 0.) r += sunC * vec3(.085, .1, .058) * gust * t * t * (.35 + .65 * sun);  // the sheen that runs over a meadow
+  r += sunC * .58 * s * gloss * sun * ao; if (kind == 0.) r += sunC * vec3(.085, .1, .058) * gust * t * t * (.35 + .65 * sun);  // the sheen that runs over a meadow
   float over = 0.; if (above >= 0.) { vec2 G = vec2(P.x, P.y - P.z * ${LIFT}); over = textureLod(mitt, vec2(G.x, size.y - G.y) / size, 0.).a; r *= dusk; }   // a hand lies here
   if (over > .99) discard; o = vec4(film(r), 1.) * (1. - over);
 }`;
@@ -298,7 +297,7 @@ void main() {
   c = mix(c, c * vec3(1.05, .9, .88), smoothstep(26., 4., near) * .5);
   o = vec4(pow(clamp(c * (sunC * .44 + skyC * .52), 0., 1.), vec3(1. / 2.2)), 1.) * q.a;
 }`;
-// Small round things: shade under a foot, a print, a loose pebble, the glow of the ink.
+// Small round things: shade under a foot, a print, a loose pebble.
 const DAB = `${HEAD}
 layout(location=0) in vec4 a; layout(location=1) in vec4 b; uniform float dpr; uniform bool flip; out vec4 B; out float k; out vec2 at;
 void main() { B = b; k = a.w; at = a.xy; vec2 p = a.xy / size * 2. - 1.; gl_Position = vec4(p.x, flip ? -p.y : p.y, 0., 1.); gl_PointSize = max(1., a.z * 2. * dpr); }`;
@@ -308,7 +307,6 @@ void main() {
   vec2 q = gl_PointCoord * 2. - 1.; float d = length(q); if (d > 1.) discard; int m = int(B.a + .5);
   if (m == 0) o = vec4(vec3(.02, .015, .01), 1.) * k * pow(1. - d * d, 1.6);
   else if (m == 1) { if (above >= 0. && textureLod(mitt, vec2(at.x, size.y - at.y) / size, 0.).a > .5) discard; vec2 e = q / .86; float z = sqrt(max(0., 1. - dot(e, e))); vec3 n = normalize(vec3(e, z + .15)), c = lin(B.rgb) * (.8 + .4 * vn(q * 3. + k * 50.)); float s = lit(vec3(at, 2.), 2.); o = vec4(film(c * (sunC * max(dot(n, normalize(vec3(-.42, -.6, 1.))), 0.) * s + skyC * (n.z * .4 + .6))), 1.) * smoothstep(.88, .78, d); }
-  else if (m == 2) o = vec4(B.rgb * k * pow(1. - d, 2.), 0.);
   else o = vec4(k * smoothstep(1., .3, d));
 }`;
 const FADE = `#version 300 es
@@ -350,7 +348,7 @@ function pass(dt, now) {
   if (sky.hurry !== null) { const left = ((sky.hurry - sky.hour) % 1 + 1) % 1; if (left < .003 || left > .9) sky.hurry = null; else sky.hour += min(left, dt * .075); }
   sky.hour = (sky.hour + dt / LENGTH) % 1; const i = DAY.findIndex(d => d[0] > sky.hour), a = DAY[i - 1], b = DAY[i], t = step(a[0], b[0], sky.hour);
   sky.sun = blend(a[1], b[1], t); sky.air = blend(a[2], b[2], t); sky.night = mix(a[3], b[3], t); sky.dew = mix(a[4], b[4], t);
-  C.sky = { warm: sky.sun.map((v, i) => v / [1.83, 1.65, 1.29][i]), cool: sky.air.map((v, i) => v / [.347, .446, .508][i]), shade: 1 - .35 * sky.night };
+  C.sky = { warm: sky.sun.map((v, i) => v / [1.83, 1.65, 1.29][i]), cool: sky.air.map((v, i) => v / [.347, .446, .508][i]), shade: 1 - .35 * sky.night, glow: 0 };   // here the tattoo is only ink: it is lit, and gives no light
   if (now - sky.at > 900) {                     // the creature reads the light off the page itself
     sky.at = now; const f = c => 'rgb(' + c.map((v, i) => Math.round(255 * pow(clamp(pow(v, 2.2) * (sky.sun[i] * .75 + sky.air[i]) / [1.72, 1.68, 1.48][i]), 1 / 2.2))).join(' ') + ')', page = f(hue('#97a56c'));
     if (page !== sky.told) { sky.told = page; document.body.style.background = page; document.body.style.setProperty('--crumb', f(hue('#f3e7c0'))); }
@@ -363,7 +361,7 @@ const below = floorCanvas.getContext('bitmaprenderer', { alpha: false }), upper 
 glass.className = 'glass'; canvas.style.zIndex = 2147483647; document.body.append(things, floorCanvas);
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), COMB = 128, TOOTH = 3.5, beast = new Float32Array(NEAR * 4);
 let g, pro, buf, tex, field, fw, fh, dpr, share = 1, samples = 4, slow = 0, crumbs = [], loose = [], mouse = { x: -1e4, y: -1e4, vx: 0, vy: 0, t: 0 };
-let comb = new Float32Array(COMB * COMB * 4), combX = 0, combY = 0, shades = [], prints = [], glows = [], hidden = 0;
+let comb = new Float32Array(COMB * COMB * 4), combX = 0, combY = 0, shades = [], prints = [], hidden = 0;
 
 function furnish() {                             // what the creature feels: stones to climb or hide under, crumbs to find
   const r = dice(19); things.replaceChildren(); crumbs.forEach(e => e.remove()); crumbs = []; loose = []; place(0, 0);
@@ -547,7 +545,7 @@ function stroke(dt) {
     comb = next; combX = cx; combY = cy;
   }
   const h = min(dt, .034); for (let o = 0; o < comb.length; o += 4) { const x = comb[o], y = comb[o + 1], u = comb[o + 2], v = comb[o + 3]; if (abs(x) + abs(y) + abs(u) + abs(v) < .004) { comb[o] = comb[o + 1] = comb[o + 2] = comb[o + 3] = 0; continue; } const a = u + (-300 * x - 6.5 * u) * h, c = v + (-300 * y - 6.5 * v) * h; comb[o + 2] = a; comb[o + 3] = c; comb[o] = x + a * h; comb[o + 1] = y + c * h; }
-  shades = []; glows = []; const live = C.live, pace = min(1, abs(b.speed) / 160);
+  shades = []; const live = C.live, pace = min(1, abs(b.speed) / 160);
   for (const [k, l] of b.legs.entries()) {
     const p = b.seg[l.i], x = l.x * SCALE, y = l.y * SCALE, vx = (x - (l.px ?? x)) / dt, vy = (y - (l.py ?? y)) / dt, v = hypot(vx, vy), low = l.z - (p.floor ?? 0), down = l.was && !l.swing; l.px = x; l.py = y; l.was = l.swing;
     if (p.under || b.held >= 0) continue; const palm = hand.out && onHand(p) && skinAt(x, y), high = (p.floor ?? 0) * SCALE;
@@ -563,7 +561,6 @@ function stroke(dt) {
   }
   for (const p of b.seg) {
     if (p.under || b.held >= 0) continue; const x = p.x * SCALE, y = (p.y - (p.floor ?? 0) * LIFT) * SCALE, r = C.girth(p.i) * SCALE; shades.push([x + 1, y + 2, r * 1.7, .3, 0, 0, 0, 0]);
-    if (sky.night > .05 && p.i && p.i < 19) { const c = p.i < 5 ? [1, .55, .08] : p.i < 9 ? [1, .12, .5] : p.i < 15 ? [0, .62, .8] : [.3, .16, 1]; glows.push([x, y, 46, .1 * sky.night, ...c, 2]); }
   }
   // Loose stones roll away from whatever touches them.
   for (const q of loose) {
@@ -591,7 +588,7 @@ function frame(now) {
   if (prints.length || wear > .35) { onto_([tex.tracks], W, H); if (wear > .35) { wear = 0; g.blendEquation(g.FUNC_REVERSE_SUBTRACT); full(pro.fade, t, ['tracks']); g.blendEquation(g.FUNC_ADD); } dots(prints, false, t, ['tracks']); prints = []; }
   // The ground, with all that lies on it, goes to the canvas beneath the creature.
   g.disable(g.BLEND); onto_([tex.gleam], W, H); full(pro.reach, t, ['gleam']); onto_(null); full(pro.lie, t, [], q => g.uniform1i(q.at('mask'), -1)); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-  dots(loose.flatMap(q => [[q.x + q.r * .5, q.y + q.r * .7, q.r * 1.5, .5, 0, 0, 0, 0], [q.x, q.y - q.r * .3, q.r * 1.15, q.seed, ...q.tone, 1]]), true, t); dots(shades, true, t); dots(glows, true, t); below.transferFromImageBitmap(stage.transferToImageBitmap());
+  dots(loose.flatMap(q => [[q.x + q.r * .5, q.y + q.r * .7, q.r * 1.5, .5, 0, 0, 0, 0], [q.x, q.y - q.r * .3, q.r * 1.15, q.seed, ...q.tone, 1]]), true, t); dots(shades, true, t); below.transferFromImageBitmap(stage.transferToImageBitmap());
   onto_([tex.front], W >> 3, H >> 3, 'own'); g.disable(g.BLEND); g.enable(g.DEPTH_TEST); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); grow(t, false, true);
   g.disable(g.DEPTH_TEST); onto_([tex.soft], W >> 3, H >> 3); full(pro.blur, t); onto_([tex.haze], W, H); full(pro.air, t);
   onto_(null); g.bindFramebuffer(g.FRAMEBUFFER, pro.fine); g.disable(g.DEPTH_TEST); g.disable(g.BLEND); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); if (hidden) full(pro.lie, t, [], q => g.uniform1i(q.at('mask'), hidden)); g.enable(g.DEPTH_TEST); grow(t, false);

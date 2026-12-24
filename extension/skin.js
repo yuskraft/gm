@@ -352,7 +352,7 @@ class Skin {
       g.uniform4fv(prog.at('stone'), rects); g.uniform1fv(prog.at('round_'), radii); g.uniform1i(prog.at('shadow'), shadow); 
       if (!shadow) {
         g.uniform3fv(prog.at('side'), this.side); g.uniform3fv(prog.at('warm'), C.sky?.warm || [1, 1, 1]); g.uniform3fv(prog.at('cool'), C.sky?.cool || [1, 1, 1]); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, this.tag); g.uniform1i(prog.at('tag'), 2);
-        g.uniform3f(prog.at('mood'), .75 + .25 * sin(this.breath), max(0, (body.raise || 0) - .15) * (sin(body.time * 5) + sin(body.time * 13.7) > .3 ? 1 : 0), body.time % 100);
+        g.uniform3f(prog.at('mood'), (.75 + .25 * sin(this.breath)) * (C.sky?.glow ?? 1), max(0, (body.raise || 0) - .15) * (sin(body.time * 5) + sin(body.time * 13.7) > .3 ? 1 : 0), body.time % 100);
       }
       g.bindVertexArray(this.vao); g.drawElements(g.TRIANGLES, this.fixed, g.UNSIGNED_SHORT, 0);
     };
