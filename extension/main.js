@@ -85,6 +85,10 @@ function release(saved, { keep = false, here = false } = {}) {
     // A moving hand drags what it brushes against.
     if (body.held < 0 && mouse.inside) {
       const v = Math.hypot(mouse.vx, mouse.vy);
+      if (v > 60) {                             // where it is touched matters
+        let near = 22, at = null; for (const p of body.seg) { const d = Math.hypot(p.x - mouse.x, p.y - mouse.y); if (d < near && !p.air && ![...p.rel.values()].includes(-1)) { near = d; at = p; } }
+        if (at) reflex.poke(body, at.i, -Math.sin(at.a) * (mouse.x - at.x) + Math.cos(at.a) * (mouse.y - at.y) > 0 ? 1 : -1, v);
+      }
       if (v > 120) for (const p of body.seg) {
         const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
         if (d < 26 && !p.air) { const k = Math.min(1, 500 / v) * .16 * (1 - d / 34); p.vx += mouse.vx * k; p.vy += mouse.vy * k; reflex.startle(dt * (v > 900 ? 6 : 1.5)); mind.byHand = true; if (v > 900) mind.struck(1); }
@@ -94,7 +98,7 @@ function release(saved, { keep = false, here = false } = {}) {
     left += dt;
     const n = Math.max(1, Math.round(left / STEP)), h = left / n; left = 0;
     scent.step(dt, body.seg[0].x, body.seg[0].y);
-    climate.step(dt, body); climate.update(now);
+    climate.step(dt, body); climate.update(now); C.prey?.step(dt, body, mouse);
     const v = Math.hypot(mouse.vx, mouse.vy); mouse.still = v > 20 ? 0 : (mouse.still || 0) + dt;
     const hand = { x: mouse.x, y: mouse.y, v, still: mouse.still, inside: mouse.inside };
     for (let i = 0; i < n; i++) body.step(h, reflex.step(h, body, scent, climate, hand), now);

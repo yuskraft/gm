@@ -88,7 +88,11 @@ class Mind {
 
     // What just happened here is worth remembering.
     if (reflex.meals > this.ate) { this.ate = reflex.meals; d.meals++; this.remember('food', head.x, head.y, .3); if (hand && this.close < 260) this.feelHand(.02); }
-    if (reflex.env?.settled && !reflex.moving) { this.nap = (this.nap || 0) + h; if (this.nap > 4) { this.nap = 0; const m = body.seg[10]; this.remember('home', m.x, m.y, .22); } }
+    if (reflex.env?.settled && !reflex.moving) { this.nap = (this.nap || 0) + h; if (this.nap > 4) { this.nap = 0; const m = body.seg[10]; this.remember(reflex.fold > 6 ? 'roof' : 'home', m.x, m.y, .22); } }
+    // A stone big enough to hide beneath is worth knowing, long before it is needed.
+    this.eyed = max(0, (this.eyed || 0) - h);
+    const roof = this.eyed <= 0 && head.touch.find(c => c.st && !c.st.pebble && !c.st.fixed && min(c.st.r - c.st.x, c.st.b - c.st.y) > 90)?.st;
+    if (roof) { this.eyed = 12; this.remember('roof', (roof.x + roof.r) / 2, (roof.y + roof.b) / 2, .16); }
     if (reflex.fright - this.fear > .22 && d.lived > 3 && !this.byHand) this.remember('danger', head.x, head.y, min(.7, reflex.fright * .6));
     this.byHand = false; this.fear = reflex.fright;
 
@@ -103,17 +107,20 @@ class Mind {
 
     const smell = reflex.pull || 0, thirst = env ? env.thirst : 0;
     const need = { food: max(0, reflex.hunger - .35) * 1.5 * (1 - smell), home: env && !sheltered ? max(0, env.aversion - .5) + .7 * max(0, thirst - .25) + max(0, .45 - reflex.hunger) * 1.5 : 0 };
+    need.roof = reflex.homeward > .35 ? 1 + reflex.homeward : 0;
+    const den = this.place.spots.reduce((a, s) => s.kind === 'roof' && s.k > (a?.k || 0) ? s : a, null);   // of all shelters it has one it likes best
+    if (den) den.far = hypot(den.x * W - me.x, den.y - me.y); this.den = den;
     let best = .06, goal = null;
     for (const s of this.place.spots) {
       const dx = s.x * W - me.x, dy = s.y - me.y, q = hypot(dx, dy);
       if (s.kind === 'danger') { if (q < 260) turn -= clamp(to(s.x * W, s.y) * 2 || .5, -1.6, 1.6) * s.k * (1 - q / 260); continue; }
-      const v = s.k * need[s.kind] / (1 + q / 1800);
+      const v = s.k * need[s.kind] * (s.kind === 'roof' && s !== den ? .5 : 1) / (1 + q / 1800);
       if (v > best) { best = v; goal = s; goal.q = q; }
     }
     if (goal) {
       this.goal = goal; this.mood = goal.kind === 'food' ? 'recalls food' : 'heads home';
-      if (goal.q > 90) turn += clamp(to(goal.x * W, goal.y) * 1.8, -1.9, 1.9) * min(1, best * 5);
-      else if (goal.kind === 'food' ? smell < .3 : !sheltered) goal.k -= h * .16;  // nothing here any more: disappointed
+      if (goal.q > (goal.kind === 'roof' ? 25 : 90)) turn += clamp(to(goal.x * W, goal.y) * 1.8, -1.9, 1.9) * min(1, best * 5);
+      else if (goal.kind === 'food' ? smell < .3 : !sheltered) goal.k -= h * (goal.kind === 'roof' ? .03 : .16);  // nothing here any more: disappointed
       delete goal.q;
     }
 
@@ -137,7 +144,7 @@ class Mind {
     return { turn, slow: min(1.4, slow) };
   }
 
-  save(owner) { this.d.seen = Date.now(); const d = structuredClone(this.d); d.owner = owner; for (const k in d.places) for (const s of d.places[k].spots) { s.x = +s.x.toFixed(4); s.y = Math.round(s.y); s.k = +s.k.toFixed(3); } return d; }
+  save(owner) { this.d.seen = Date.now(); const d = structuredClone(this.d); d.owner = owner; for (const k in d.places) for (const s of d.places[k].spots) { delete s.far; delete s.q; s.x = +s.x.toFixed(4); s.y = Math.round(s.y); s.k = +s.k.toFixed(3); } return d; }
   get summary() {
     const days = Math.floor((Date.now() - this.d.born) / DAY), t = this.d.trust;
     return `${days < 1 ? 'Born today' : days === 1 ? '1 day old' : days + ' days old'}, ${this.d.meals} eaten, ${t < -.3 ? 'afraid of you' : t < -.05 ? 'wary of you' : t < .15 ? 'unsure of you' : t < .5 ? 'getting used to you' : 'trusts you'}`;

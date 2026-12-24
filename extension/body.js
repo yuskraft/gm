@@ -89,6 +89,7 @@ class Body {
       head.a = neck + clamp(wrap(head.a - neck), -.5, .5);
     }
 
+    if (this.jab && (this.jab.t += h / .34) > 1) this.jab = null;
     this.walk(h);
     this.push(h);
     for (const p of s) { p.ox = p.x; p.oy = p.y; p.x += p.vx * h; p.y += p.vy * h; }
@@ -157,6 +158,12 @@ class Body {
         l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .3;
         continue;
       }
+      // Front legs close around prey, or are lifted to the mouth to be cleaned.
+      const grip = this.food?.prey && l.i <= (this.food.alive > 0 ? 4 : 2), wash = this.groom?.leg === l.i && this.groom.side === l.side;
+      if (grip || wash) {
+        const o = wash ? loc(this.seg[0], 27, l.side * 4 + 4 * sin(this.time * 6)) : loc(this.seg[0], 44 - l.i * 9, l.side * (15 + (this.food.alive > 0 ? 3 * sin(this.time * 19 + l.i) : 0))), k = min(1, h * 14);
+        l.x += (o.x - l.x) * k; l.y += (o.y - l.y) * k; l.z += (p.z + 3 - l.z) * k; l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .05; continue;
+      }
       const home = this.home(p, l.side, 1, 0), far = hypot(l.x - home.x, l.y - home.y);
       let rate = pace;
       const other = L[j ^ 1], ahead = L[j - 2];
@@ -222,7 +229,7 @@ class Body {
       }
       const grip = min(1, h * 20);
       // Planted feet hold sideways much harder than lengthways, so in a fast curve each part follows the one ahead.
-      const ca = cos(p.a), sa = sin(p.a), dx = tx - p.vx, dy = ty - p.vy, on = (dx * ca + dy * sa) * grip, off = (dy * ca - dx * sa) * min(1, h * 80);
+      const ca = cos(p.a), sa = sin(p.a), dx = tx - p.vx, dy = ty - p.vy, on = (dx * ca + dy * sa) * grip, off = (dy * ca - dx * sa) * min(1, h * ((p.slip = max(0, (p.slip || 0) - h)) ? 5 : 80));   // unless it leaps aside
       p.vx += ca * on - sa * off; p.vy += sa * on + ca * off;
     }
   }
@@ -241,7 +248,8 @@ class Body {
       const full = hypot(m.x - a.x, m.y - a.y) + hypot(b.x - m.x, b.y - m.y), least = full * cos(MAX_BEND / 2);
       // Straighten: stiffly beyond the joint's limit, softly within it. Equal and opposite,
       // so bending never pushes the animal anywhere.
-      const k = d < least ? .5 : .02, ux = ((a.x + b.x) / 2 - m.x) * k, uy = ((a.y + b.y) / 2 - m.y) * k;
+      const c = d < least ? 0 : (this.curl || 0) * GAP * .5 / d, k = d < least ? .5 : c ? .02 + 2 * abs(this.curl) : .02;   // at rest it curls up
+      const ux = ((a.x + b.x) / 2 - dy * c - m.x) * k, uy = ((a.y + b.y) / 2 + dx * c - m.y) * k;
       m.x += ux * .5; m.y += uy * .5; a.x -= ux * .25; a.y -= uy * .25; b.x -= ux * .25; b.y -= uy * .25;
     }
     for (const p of s) for (const c of p.touch) {
@@ -286,11 +294,19 @@ class Body {
   antennaShape(w) {
     const p = this.seg[0], t = this.time, z = w.side, live = .35 + .65 * (this.alert ?? .5);
     const s = (24 * waver(t * 1.7, z + 3) + 13 * waver(t * 4.6, z + 8)) * live;   // each searches by itself
+    const g = this.groom; w.path = null;
+    if (g && !g.leg && g.side === z) {          // a loop from the brow to the mouth grows as the antenna is drawn through
+      const L = 104, s = .12 + .88 * g.k, r = max(3, L * s / 6.3), n = w.n; w.lift = .3;
+      w.path = Array.from({ length: n + 1 }, (_, j) => { const u = j / n; if (u < s) { const b = u / s * TAU; return loc(p, 20 + r * sin(b) * .95 + 6 * u / s, z * (7 + r * (1 - cos(b)) - 5 * u / s)); } const o = (u - s) * L; return loc(p, 26 + o * .8, z * (2 - o * .5)); });
+      return [loc(p, 14, z * 6), loc(p, 42, z * 13), loc(p, 68, z * 36), loc(p, 84, z * 56)];
+    }
     w.lift = clamp(.5 + .9 * waver(t * 3.4, z + 13), 0, 1) * live;                // and taps the ground
     return [loc(p, 14, z * 6), loc(p, 42, z * 13), loc(p, 68, z * (36 + s * .7)), loc(p, 84 + s * .4, z * (56 + s * 1.6))];
   }
   prongShape(w) {
     const p = this.seg[N - 1], z = w.side, up = w.up = this.raise || 0, o = 6 * waver(this.time * .8, z + 21) + up * 17 + (up > .5 ? sin(this.time * 48) * 1.6 : 0); // a warning when frightened
+    const J = this.jab;
+    if (J) { const e = sin(min(1, J.t) * PI), d = J.side; w.up = max(w.up, e); return [loc(p, -2, z * 5), loc(p, -24 + 8 * e, z * 25 * (1 - .5 * e) + d * 26 * e), loc(p, -58 + 52 * e, z * 28 * (1 - .6 * e) + d * 62 * e), loc(p, -92 + 100 * e, z * 12 + d * 66 * e)]; }
     return [loc(p, -2, z * 5 * p.w), loc(p, -26, z * (25 + o) * p.w), loc(p, -60, z * (30 + o) * p.w), loc(p, -92, z * (11 + o * 1.6))];
   }
 
@@ -301,9 +317,9 @@ class Body {
     let touch = 0, edge = 0;
     for (let j = 0; j <= w.n; j++) {
       const t = j / w.n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, D = 3 * u * t * t, E = t * t * t;
-      const x = A * a.x + B * b.x + D * c.x + E * d.x, y = A * a.y + B * b.y + D * c.y + E * d.y;
+      const o = w.path?.[j], x = o ? o.x : A * a.x + B * b.x + D * c.x + E * d.x, y = o ? o.y : A * a.y + B * b.y + D * c.y + E * d.y;
       if (!p[j]) { p[j] = { x, y }; continue; }
-      const k = h >= 1 ? 1 : min(1, h * (90 - 72 * t));
+      const k = h >= 1 ? 1 : min(1, h * (o ? 14 : 90 - (this.jab && w.touch === undefined ? 40 : 72) * t));
       p[j].x += (x - p[j].x) * k; p[j].y += (y - p[j].y) * k;
       if (j < 2 || base.air || this.held >= 0) continue;
       const st = this.t.blocked(p[j].x, p[j].y, base.rel, near);

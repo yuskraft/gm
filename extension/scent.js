@@ -180,7 +180,7 @@ class Scent {
     if (canvas.width !== SIZE) { canvas.width = canvas.height = SIZE; canvas.style.width = canvas.style.height = SIZE * 20 + 'px'; }
     canvas.style.transform = `translate(${this.gx * 20}px,${this.gy * 20}px)`;
     if (view === 'memory') {                    // blurred, because that is how it remembers
-      const g = canvas.getContext('2d'), tone = { food: '214,130,20', home: '30,140,110', danger: '190,40,40' }; g.clearRect(0, 0, SIZE, SIZE);
+      const g = canvas.getContext('2d'), tone = { food: '214,130,20', home: '30,140,110', roof: '30,90,140', danger: '190,40,40' }; g.clearRect(0, 0, SIZE, SIZE);
       for (const s of mind.place.spots) {
         const x = s.x * this.t.W / CELL - this.gx, y = s.y / CELL - this.gy, f = g.createRadialGradient(x, y, 0, x, y, 6);
         f.addColorStop(0, `rgba(${tone[s.kind]},${.2 + .6 * s.k})`); f.addColorStop(1, `rgba(${tone[s.kind]},0)`);
