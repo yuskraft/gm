@@ -342,13 +342,14 @@ const DAY = [
   [0, [1.45, .98, .66], [.33, .37, .5], .15, 1], [.15, [1.83, 1.65, 1.29], [.347, .446, .508], 0, .85], [.4, [1.98, 1.86, 1.58], [.38, .47, .53], 0, 0], [.6, [2.05, 1.3, .66], [.32, .33, .42], 0, 0],
   [.72, [.95, .46, .4], [.24, .25, .43], .5, 0], [.8, [.15, .23, .43], [.07, .115, .23], 1, .2], [.93, [.15, .23, .43], [.07, .115, .23], 1, .7], [1, [1.45, .98, .66], [.33, .37, .5], .15, 1],
 ];
-const LENGTH = 480;                             // seconds from one dawn to the next
-const sky = { hour: .15, hurry: null, sun: [], air: [], night: 0, dew: 0, told: '', at: -1e9 };
+const LENGTH = 480;                             // seconds from one dawn to the next; the bright hours pass quicker, because it sleeps through them
+const sky = { hour: .57, hurry: null, sun: [], air: [], night: 0, dew: 0, told: '', at: -1e9 };
 function pass(dt, now) {
   if (sky.hurry !== null) { const left = ((sky.hurry - sky.hour) % 1 + 1) % 1; if (left < .003 || left > .9) sky.hurry = null; else sky.hour += min(left, dt * .075); }
-  sky.hour = (sky.hour + dt / LENGTH) % 1; const i = DAY.findIndex(d => d[0] > sky.hour), a = DAY[i - 1], b = DAY[i], t = step(a[0], b[0], sky.hour);
+  sky.hour = (sky.hour + dt / LENGTH * (sky.hour > .1 && sky.hour < .6 ? 1.6 : .727)) % 1; const i = DAY.findIndex(d => d[0] > sky.hour), a = DAY[i - 1], b = DAY[i], t = step(a[0], b[0], sky.hour);
   sky.sun = blend(a[1], b[1], t); sky.air = blend(a[2], b[2], t); sky.night = mix(a[3], b[3], t); sky.dew = mix(a[4], b[4], t);
-  C.sky = { warm: sky.sun.map((v, i) => v / [1.83, 1.65, 1.29][i]), cool: sky.air.map((v, i) => v / [.347, .446, .508][i]), shade: 1 - .35 * sky.night, glow: 0 };   // here the tattoo is only ink: it is lit, and gives no light
+  C.sky = { warm: sky.sun.map((v, i) => v / [1.83, 1.65, 1.29][i]), cool: sky.air.map((v, i) => v / [.347, .446, .508][i]), shade: 1 - .35 * sky.night, glow: 0,   // here the tattoo is only ink: it is lit, and gives no light
+    awake: max(1 - step(.93, 1.08, sky.hour < .5 ? sky.hour + 1 : sky.hour), step(.56, .7, sky.hour)) * .92 + .08 };   // when small things are about, and so is the creature
   if (now - sky.at > 900) {                     // the creature reads the light off the page itself
     sky.at = now; const f = c => 'rgb(' + c.map((v, i) => Math.round(255 * pow(clamp(pow(v, 2.2) * (sky.sun[i] * .75 + sky.air[i]) / [1.72, 1.68, 1.48][i]), 1 / 2.2))).join(' ') + ')', page = f(hue('#97a56c'));
     if (page !== sky.told) { sky.told = page; document.body.style.background = page; document.body.style.setProperty('--crumb', f(hue('#f3e7c0'))); }
@@ -366,7 +367,7 @@ let comb = new Float32Array(COMB * COMB * 4), combX = 0, combY = 0, shades = [],
 function furnish() {                             // what the creature feels: stones to climb or hide under, crumbs to find
   const r = dice(19); things.replaceChildren(); crumbs.forEach(e => e.remove()); crumbs = []; loose = []; place(0, 0);
   for (const s of stones) { const e = document.createElement('div'), m = min(s.w, s.h) * .09; e.className = 'rock'; e.dataset.i = s.i; e.style.cssText = `left:${s.x + m}px;top:${s.y + m}px;width:${s.w - 2 * m}px;height:${s.h - 2 * m}px;border-radius:${s.r - m}px`; things.append(e); }
-  for (let k = 0; k < 1500 && crumbs.length < 13; k++) {
+  for (let k = 0; k < 1500 && crumbs.length < 6; k++) {
     const x = 40 + r() * (W - 80), y = 40 + r() * (H - 80), [u, v] = within(x, y); if (thick(x, y) > .25 || inside(x, y, 14) || v > -70 && abs(u - 330) < 340) continue;
     const e = document.createElement('div'); e.className = 'crumb'; e.textContent = [', .', '; ,', '. !', ': .', '? ,'][floor(r() * 5)]; e.style.cssText = `left:${x}px;top:${y}px;transform:rotate(${r() * 360}deg);z-index:1`; document.body.append(e); crumbs.push(e);
   }
@@ -575,7 +576,7 @@ function frame(now) {
   requestAnimationFrame(frame); const dt = min(.05, (now - last) / 1000); last = now; if (!g || lost || dt <= 0) return;
   slow += ((dt > .021 ? 1 : 0) - slow) * .015; if (slow > .6 && (samples > 2 || share > .4)) { if (samples > 2) { samples = 2; smooth(); } else share *= .8; slow = 0; }   // rougher edges, then thinner grass, rather than a stutter
   const t = now / 1000; count++; pass(dt, now); if (hand.out) flex(dt, now); tread(dt); stroke(dt); mouse.vx *= exp(-dt * 9); mouse.vy *= exp(-dt * 9);
-  C.sound?.air(noise(W * .1 - t * 12.4, H * .1 - t * 4, 0), sky.night);
+  C.prey?.draw(); C.sound?.air(noise(W * .1 - t * 12.4, H * .1 - t * 4, 0), sky.night);
   g.disable(g.BLEND); g.disable(g.DEPTH_TEST); g.clearColor(0, 0, 0, 0);
   if (hand.out && hand.ready) {
     onto_([tex.mitt]); g.clear(g.COLOR_BUFFER_BIT); use(pro.mitt, t, ['mitt']); const q = pro.mitt;
@@ -614,8 +615,10 @@ arm.src = C.palm;
   // Among tall grass it is dim and damp.
   const air = C.live.climate, light = air.light, damp = air.damp, grass = (x, y) => x > 0 && y > 0 && x * SCALE < W && y * SCALE < H ? thick(x * SCALE, y * SCALE) : 0;
   air.light = (x, y, rel) => light.call(air, x, y, rel) * (1 - .6 * grass(x, y)); air.damp = (x, y, rel) => min(1, damp.call(air, x, y, rel) + .35 * grass(x, y));
+  C.prey = new C.Prey(C.live.terrain, (x, y, m) => inside(x * SCALE, y * SCALE, m * SCALE), (x, y) => x < 0 || y < 0 || x * SCALE > W || y * SCALE > H ? 1 : 1 - thick(x * SCALE, y * SCALE));
+  document.documentElement.append(C.prey.host);
   if (hand.ready) bring(C.live);
   requestAnimationFrame(frame);                                                               // after the creature's own clock, so nothing lags behind it
 })();
-C.garden = { hand, sky, get share() { return share; }, get samples() { return samples; }, get gl() { return g; }, get count() { return buf.map(b => b.n); }, inside, thick };
+C.garden = { hand, sky, pass, get share() { return share; }, get samples() { return samples; }, get gl() { return g; }, get count() { return buf.map(b => b.n); }, inside, thick };
 })();

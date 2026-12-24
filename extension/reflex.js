@@ -18,13 +18,15 @@ class Reflex {
     this.hunger = .75;                          // 0 full, 1 starving
     this.nose = [0, 0]; this.trail = 0; this.lost = 0; this.linger = 0;
     this.water = .8; this.numb = 0; this.still = 0; this.flee = null; this.env = null;
+    this.gut = 0; this.homeward = 0; this.seek = 0; this.awake = .7; this.drowsy = 0;   // a full belly, and the hour, send it home
+    this.dirty = .4; this.groom = null; this.quarry = null; this.wound = 0; this.sting = 0; this.doing = '';
     this.morsel = null; this.felt = 0; this.tension = 0; this.lunge = 0; this.meal = null; this.meals = 0;
   }
 
   // Smell, touch and appetite. Returns the pull it feels, or null.
   forage(h, body, scent) {
     const head = body.seg[0], [L, R] = body.antennae;
-    this.hunger = min(1, this.hunger + h / 240);
+    this.hunger = min(1, this.hunger + h / (C.prey ? 380 : 240) * (1 - .7 * min(1, this.gut)));
     const covered = [...head.rel.values()].includes(-1);  // no wind reaches it under a stone
     [L, R].forEach((w, i) => {
       const a = w.pts[w.n], b = w.pts[w.n - 3], c = covered ? 0 : (scent.at(a.x, a.y) + scent.at(b.x, b.y)) / 2;
@@ -38,11 +40,12 @@ class Reflex {
     // Holding food: the claws keep hold for as long as there is taste.
     if (this.meal) {
       const m = this.meal;
-      if (this.fright > .75) { scent.drop(m.mark); this.meal = body.food = null; return null; }
+      if (this.fright > .75) { this.spit(body, scent); return null; }
+      if (m.prey) return this.devour(h, body, m);
       m.left -= h / (.7 + m.mark.value * .75);
       if (m.left <= 0) {
         this.hunger = max(0, this.hunger - m.mark.value * .055); this.meals++;
-        scent.swallow(m.mark); this.meal = body.food = null; this.linger = 7;
+        scent.swallow(m.mark); this.meal = body.food = null; this.linger = 7; this.gut = min(1.2, this.gut + m.mark.value * .035); this.dirty += m.mark.value * .04;
       }
       return { turn: 0, speed: 0, hold: true };
     }
@@ -87,6 +90,89 @@ class Reflex {
     return { turn, pull, search: max(0, this.linger) / 7 };
   }
 
+  // Lets go of whatever it holds.
+  spit(body, scent) {
+    const m = this.meal; if (!m) return;
+    if (m.prey) C.prey?.drop(m.prey, C.loc(body.seg[0], 34, 0)); else scent.drop(m.mark);
+    this.meal = body.food = null;
+  }
+
+  // Live prey: held in claws and front legs until the venom works, carried home if it is big, then eaten slowly.
+  devour(h, body, m) {
+    const q = m.prey, head = body.seg[0]; m.t = (m.t || 0) + h; q.gripped = m.alive;
+    if (m.alive > 0) {                          // it kicks, and shakes the head that holds it
+      m.alive = max(0, m.alive - h / (.8 + q.feeds * 4)); this.doing = 'holds its prey';
+      if (m.t > .4 && random() < h * .05) { this.spit(body); this.linger = 3; return null; }   // now and then one tears loose
+      return { turn: sin(body.time * 23) * 5 * m.alive, speed: -14 * m.alive, hold: true };
+    }
+    // Big prey is taken under cover first, unless it finds none.
+    if (q.feeds > .4 && !m.settled) {
+      m.walk = (m.walk || 0) + h; m.settled = m.walk > 45 || this.fold >= 7 || !(this.mind?.den?.far < 1100);
+      this.doing = 'carries it home'; return { turn: 0, pull: 0, search: 0, carry: true };
+    }
+    this.doing = 'eats'; m.left -= h / q.chew;
+    if (m.left <= 0) {
+      this.hunger = max(0, this.hunger - q.feeds); this.gut = min(1.2, this.gut + q.feeds * 1.3); this.meals++; this.dirty += .25 + q.feeds * 2;
+      C.prey?.remove(q); this.meal = body.food = null; this.linger = 2;
+    }
+    return { turn: sin(body.time * 1.3) * .25, speed: 0, hold: true };
+  }
+
+  // Hunting: feel small steps, stop and listen, creep closer, touch, strike.
+  hunt(h, body, prey) {
+    const head = body.seg[0], appetite = this.hunger - .55 * this.gut - .5 * this.homeward;
+    if (this.fright > .45 || appetite < .12 || [...head.rel.values()].includes(-1) && appetite < .5) { this.quarry = null; return null; }
+    const jaw = C.loc(head, 30, 0); let q = this.quarry;
+    if (q && q.lunge > 0) {
+      q.lunge -= h; const got = prey.bite(jaw.x, jaw.y);
+      if (got) {
+        const food = got.food = prey.take(got); this.meal = body.food = food; this.quarry = null; body.snap = false; this.groom = null;
+        return { turn: 0, speed: 0, hold: true };
+      }
+      if (q.lunge <= 0) { this.quarry = null; this.linger = 4; this.deaf = 1.2; this.missed = (this.missed || 0) + 1; }
+      return { turn: max(-14, min(14, C.wrap(Math.atan2(q.y - head.y, q.x - head.x) - head.a) * 12)), speed: 500, snap: true };
+    }
+    this.deaf = max(0, (this.deaf || 0) - h);
+    const felt = this.deaf > 0 ? null : prey.under(body.antennae[0]) || prey.under(body.antennae[1]), hum = this.deaf > 0 ? null : prey.tremble(body);
+    if (!q) {
+      if (!felt && !(hum && hum.s > .2 - .13 * appetite)) return null;
+      q = this.quarry = { listen: felt ? .12 : .5 + random() * .5, t: 0, tight: 0, x: 0, y: 0 }; q.x = head.x + cos(hum?.a ?? head.a) * 110; q.y = head.y + sin(hum?.a ?? head.a) * 110;
+    }
+    q.t += h;
+    if (felt) { q.x = felt.x; q.y = felt.y; q.t = 0; q.sure = true; }
+    else if (hum && hum.s > .06) { const d = max(50, min(230, -125 * Math.log(min(.95, hum.s)))), k = min(1, h * 5); q.x += (head.x + cos(hum.a) * d - q.x) * k; q.y += (head.y + sin(hum.a) * d - q.y) * k; q.t = max(0, q.t - h * 1.7); q.sure = false; }
+    if (q.t > 3.5) { this.quarry = null; this.linger = 3; this.deaf = 3; return null; }   // it sat still too long: lost
+    const d = hypot(q.x - head.x, q.y - head.y), da = C.wrap(Math.atan2(q.y - head.y, q.x - head.x) - head.a), turn = max(-4, min(4, da * 5));
+    this.doing = 'hunts';
+    if (q.listen > 0) { q.listen -= h; return { turn: turn * .25, speed: 0, tense: .2 }; }
+    q.tight = q.sure && d < 120 && abs(da) < .5 ? q.tight + h : max(0, q.tight - h);
+    if (q.tight > .22) { q.lunge = .1 + d / 520; prey.alarm(q, head.a); return { turn, speed: 430, snap: true }; }
+    return { turn, speed: d < 34 && abs(da) > 1 ? -45 : q.sure ? 24 : 34 + 34 * max(0, min(1, (d - 90) / 90)), tense: q.tight * 4 };
+  }
+
+  // Cleaning: each antenna is drawn slowly through the mouth, then a few legs.
+  clean(h, body) {
+    const g = this.groom ||= { t: 0, part: 0, first: random() < .5 ? -1 : 1 }; g.t += h; this.doing = 'cleans itself';
+    const long = g.part < 2 ? 3.6 : 1.1; if (g.t > long) { g.t = 0; if (++g.part > 5) { this.groom = body.groom = null; this.dirty = 0; return null; } }
+    const side = g.part % 2 ? -g.first : g.first, k = g.t / long;
+    body.groom = g.part < 2 ? { side, k } : { side, k, leg: g.part < 4 ? 2 : 4 };
+    body.jaw = .16 + .14 * abs(sin(body.time * 7)); body.alert = .25; body.snap = false; this.mt = 0;
+    return { turn: side * .22 * sin(k * 3.14), speed: 0 };
+  }
+
+  // Touched by your hand. Where it is touched decides what it does.
+  poke(body, i, side, v) {
+    const trust = this.mind?.d.trust ?? 0; if (this.sting > 0 || body.held >= 0 || trust > .35 && v < 450) return;
+    this.sting = .9; const k = min(1.3, .45 + v / 900) * min(1.2, this.mind?.nerve ?? 1), p = body.seg[i]; this.poked = i < 5 ? 'head' : i < 14 ? 'middle' : 'tail';
+    if (i >= 14 || this.meal || this.groom) { body.jab = { t: 0, side, k }; this.startle(this.meal ? .1 : .3 * k); }          // the tail legs stab, also while the head is busy
+    else if (i < 5) { this.back = .4 + .2 * k; this.recoil = 190 * k; body.speed = -this.recoil; this.whim = side > 0 ? -1 : 1; this.gape = .8; this.startle(.3 * k); }
+    else {                                      // the middle whips away
+      for (let j = max(1, i - 4); j <= min(C.N - 1, i + 4); j++) { const s = body.seg[j], f = 300 * k * (1 - abs(j - i) / 5) * -side; s.slip = .16; s.vx += -sin(p.a) * f; s.vy += cos(p.a) * f; }
+      this.startle(.45 * k);
+    }
+    this.groom = body.groom = null;
+  }
+
   // How handy a mark lies: in front and close is best.
   keen(m, head) {
     const d = hypot(m.x - head.x, m.y - head.y), da = abs(C.wrap(Math.atan2(m.y - head.y, m.x - head.x) - head.a));
@@ -106,7 +192,7 @@ class Reflex {
     const thirst = 1 - this.water;
 
     // How badly it wants out of the light: thirst and fear say hide, hunger says go on.
-    const aversion = max(.08, min(1.3, .5 + .5 * thirst + .6 * this.fright - .8 * max(0, this.hunger - .35)));
+    const aversion = max(.08, min(1.3, .5 + .5 * thirst + .6 * this.fright - .8 * max(0, this.hunger - .35) + .45 * this.homeward));
     const side = abs(l - r) > .04 ? sign(l - r) : this.whim;
     let turn = aversion * ((l - r) * 3.4 + side * max(0, ahead - here) * 3.2) + 16 * thirst * (.3 + thirst) * (dr - dl) / (dr + dl + .1);
 
@@ -125,10 +211,13 @@ class Reflex {
       if ((this.flee.t -= h) < 0) this.flee = null;
     }
 
-    const calm = .6 * (1 - skin) + .4 * wet;    // dark and damp all along the body is home
-    const settled = calm > .72 && this.hunger < .75 && thirst < .6 && this.fright < .15;
+    // Dark and damp all along the body is home, and so is something solid to lie against.
+    const against = body.seg.reduce((n, p) => n + (p.touch.length || [...p.rel.values()].includes(-1) ? 1 : 0), 0) / C.N;
+    const calm = .6 * (1 - skin) + .4 * wet + .2 * against;
+    this.seek = this.homeward > .35 && against < .3 ? this.seek + h : max(0, this.seek - h * 4);   // it looks for a wall or a roof first
+    const settled = calm > .72 && (!C.sky || this.homeward > .35 && (against > .3 || this.seek > 40)) && this.hunger < .75 && thirst < .6 && this.fright < .15;
     const e = this.env = { turn, here, skin, wet, thirst, aversion, settled, frozen: this.still > 0 && this.fright < .35,
-      pace: .7 + .45 * skin + .35 * thirst * (1 - wet) };
+      pace: (.7 + .45 * skin + .35 * thirst * (1 - wet)) * (1 - .3 * this.drowsy) + (C.sky ? .3 * this.awake : 0) };
     return e;
   }
 
@@ -138,10 +227,17 @@ class Reflex {
     this.fright *= exp(-h * .55);
     if (body.held >= 0) {
       this.energy = max(.1, this.energy - h * .06); const nerve = this.mind?.nerve ?? 1; body.struggle = (.25 + this.energy) * min(1.3, nerve * nerve); body.alert = 1; this.fright = max(this.fright, .8 * min(1, nerve));
-      if (this.meal) { scent.drop(this.meal.mark); this.meal = body.food = null; }
+      this.spit(body, scent); this.quarry = this.groom = body.groom = null; body.curl = 0; this.dirty = min(1.3, this.dirty + h * .3);
+      if (body.held >= 14 && nerve > .6 && !body.jab && random() < h * 1.5) body.jab = { t: 0, side: random() < .5 ? -1 : 1, k: nerve };   // held by the tail, it stabs
       this.morsel = null; this.tension = this.lunge = 0; body.jaw = null;
       return { turn: 0, speed: 0 };
     }
+
+    // The hour, where there is one: it follows the light only slowly. A full belly says the same as noon: go home.
+    if (C.sky) { this.awake += (C.sky.awake - this.awake) * min(1, h * .12); this.drowsy = 1 - this.awake; }
+    this.gut = max(0, this.gut - h / 170); this.sting -= h; this.doing = '';
+    this.fold = body.seg.reduce((n, p) => n + ([...p.rel.values()].includes(-1) ? 1 : 0), 0);     // how much of it is under cover
+    this.homeward = this.fright > .5 ? 0 : max(this.meal?.prey && this.meal.alive <= 0 ? 1 : 0, this.gut > .4 ? min(1, this.gut) : 0, this.drowsy > .5 && this.hunger < .85 ? this.drowsy : 0);
 
     const env = climate ? this.feel(h, body, climate) : null;
     const ease = !env ? 1 : env.settled ? 3 : 1.15 - .5 * env.skin * env.aversion; // at home it soon lies down
@@ -149,7 +245,13 @@ class Reflex {
 
     // Energy: spend it walking, gather it standing still.
     if (this.moving) { this.energy -= h * ease * (.085 + .05 * this.fright); if (this.energy < .12 && this.fright < .3) this.moving = false; }
-    else { this.energy += h * (env?.settled ? .015 : .34); if (!env?.settled && this.energy > .55 + random() * 25) this.moving = true; if (this.energy > 1) { this.energy = 1; this.moving = true; } }
+    else { this.energy += h * (env?.settled ? .015 * (this.homeward > .35 ? .1 : 1) : .34); if (!env?.settled && this.energy > .55 + random() * 25) this.moving = true; if (this.energy > 1) { this.energy = 1; this.moving = true; } }
+
+    // Home: it lies down curled, and stays.
+    if (env?.settled && this.homeward > .35 && !this.meal && !this.morsel && (this.fold > 12 || this.fold === 0 || (this.lain = (this.lain || 0) + h) > 9)) { this.moving = false; this.energy = min(this.energy, .5); }
+    else if (!env?.settled) this.lain = 0;
+    const curl = env?.settled && !this.moving && this.fright < .1 && !this.groom ? .22 * this.whimsy : 0; if (!curl) this.whimsy = this.whim;
+    body.curl = (body.curl || 0) + (curl - (body.curl || 0)) * min(1, h * (curl ? .25 : 3));
 
     const n = () => (random() - .5) * 3.46 * sqrt(h);
     this.drift += -this.drift * h * .7 + n() * 1.05;
@@ -163,15 +265,21 @@ class Reflex {
     let turn = this.moving ? this.drift * (1 - .75 * this.range) : this.drift * .35;
 
     if (env) { speed *= env.pace; turn += env.turn; }
-    const want = scent ? this.forage(h, body, scent) : null;
+    let want = scent ? this.forage(h, body, scent) : null;
+    if (C.prey && !this.meal && !env?.frozen) want = this.hunt(h, body, C.prey) || want;
+    if (this.groom && (want?.speed !== undefined || this.fright > .2)) { this.groom = body.groom = null; this.dirty = .7; }   // interrupted
+    if (want?.carry) { speed = max(speed, 78); this.moving = true; }
     if (env?.frozen && !this.meal && this.lunge <= 0) { body.alert = 1; body.jaw = null; body.snap = false; this.mt = 0; return { turn: 0, speed: 0 }; }
     const busy = want && want.speed !== undefined;
+    if (this.moving) this.dirty += h / 320;
+    if (this.fright <= .2 && !this.meal && !busy && this.back <= 0 && (this.groom || this.dirty > 1)) { const q = this.clean(h, body); if (q) return q; }
     if (want && !busy) {                        // the smell of food gets it going and draws it on
       turn += want.turn * (1 - .8 * min(1, this.fright)) * (1 - .8 * max(0, (env ? env.thirst : 0) - .4) / .6); // parched, it forgets food
       if (!this.moving && want.pull * this.hunger > .45 && this.energy > .3) this.moving = true;
       speed *= 1 - .45 * want.search; turn += this.drift * 1.5 * want.search; // near a meal there may be more
     }
 
+    if (this.homeward > .35 && !this.fold) this.used = max(this.used, .75);   // looking for a home, it is drawn to what it touches
     if (wish && !busy) { turn += wish.turn; speed *= wish.slow; }   // memory and trust only lean on it
 
     // Touch: bend away from what an antenna presses on, lean back towards it once lost.
@@ -207,7 +315,7 @@ class Reflex {
       this.press += h * hard.into * (1 + this.fright + this.used);
       if (hard.st && this.press > this.limit) {
         // It pushes on. Whether its head is raised or lowered just now decides: over, or under.
-        const st = hard.st, under = st.fixed || (!st.pebble && this.pitch - this.fright * .6 + (want?.pull || 0) * 1.6 - (env ? env.aversion * max(0, env.here - .3) * .9 : 0) < .1); // food smells from above, light presses the head down
+        const st = hard.st, under = st.fixed || (!st.pebble && this.pitch - this.fright * .6 - this.homeward * 1.5 + (want?.pull || 0) * 1.6 - (env ? env.aversion * max(0, env.here - .3) * .9 : 0) < .1); // food smells from above, light presses the head down
         body.enter(st, under ? -1 : 1);
         this.used = 0; this.press = 0; this.limit = .12 + random() * .5;
       }
@@ -220,7 +328,7 @@ class Reflex {
       this.stuck = 0; this.mt = 0; this.mx = head.x; this.my = head.y;
       return { turn: max(-9, min(9, want.turn)), speed: want.speed };
     }
-    body.jaw = null; body.snap = false;
+    body.jaw = this.meal ? .12 : this.back > 0 && this.gape ? this.gape : null; body.snap = false;
 
     // Wanting to move but not moving is frustrating: back out and try elsewhere.
     this.mt += h;
@@ -230,7 +338,7 @@ class Reflex {
       this.mx = head.x; this.my = head.y; this.mt = 0;
       if (this.stuck > 1.4) { this.back = .7 + random() * .6; this.stuck = 0; this.whim = -this.whim; this.hugT = 0; this.sour = 5; }
     }
-    if (this.back > 0) { this.back -= h; speed = -60; turn = this.whim * 2.2; }
+    if (this.back > 0) { this.back -= h; speed = -(this.recoil || 60); if (this.back <= 0) this.recoil = this.gape = 0; turn = this.whim * 2.2; }
 
     body.alert = this.moving ? .5 + .5 * min(1, this.fright) : 1;
     return { turn: max(-4.5, min(4.5, turn)), speed };

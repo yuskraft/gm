@@ -130,7 +130,9 @@ class Artist {
 
   // The very character it picked up, turning in its claws and getting smaller.
   morsel(p, food) {
-    const g = this.g, q = this.at(loc(p, 31 + sin(this.b.time * 8) * 1.5, 0), p.z + 5), k = .5 + 1.1 * food.left;
+    const g = this.g;
+    if (food.draw) { const q = this.at(loc(p, 34 + sin(this.b.time * 6), 0), p.z + 6); g.save(); g.lineCap = 'round'; g.translate(q[0], q[1]); g.rotate(p.a + (food.alive || 0) * .25 * sin(this.b.time * 27)); food.draw(g); g.restore(); return; }
+    const q = this.at(loc(p, 31 + sin(this.b.time * 8) * 1.5, 0), p.z + 5), k = .5 + 1.1 * food.left;
     g.save(); g.translate(q[0], q[1]); g.rotate(p.a + PI / 2 + sin(this.b.time * 5) * .3); g.scale(k, k);
     g.font = food.font; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = this.sh || food.color;
     const m = g.measureText(food.ch); g.fillText(food.ch, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
@@ -150,7 +152,7 @@ class Artist {
       g.beginPath(); g.arc(q.x, q.y, r, 0, 2 * PI); g.fillStyle = strong ? 'rgba(184,52,47,.55)' : 'rgba(184,52,47,.2)'; g.fill(); g.strokeStyle = '#8a211d'; g.stroke();
     });
     if (reflex.morsel) { g.beginPath(); g.arc(reflex.morsel.x, reflex.morsel.y, 14, 0, 2 * PI); g.strokeStyle = '#1463c4'; g.lineWidth = 2; g.stroke(); }
-    const text = `hunger ${Math.round(reflex.hunger * 100)}  thirst ${Math.round(100 - reflex.water * 100)}  fear ${Math.round(min(1, reflex.fright) * 100)}  trust ${Math.round(reflex.mind.d.trust * 100)}${reflex.env?.settled ? '  at rest' : reflex.env?.frozen ? '  listening' : reflex.mind.mood ? '  ' + reflex.mind.mood : ''}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
+    const text = `hunger ${Math.round(reflex.hunger * 100)}  thirst ${Math.round(100 - reflex.water * 100)}  fear ${Math.round(min(1, reflex.fright) * 100)}  trust ${Math.round(reflex.mind.d.trust * 100)}${reflex.doing ? '  ' + reflex.doing : reflex.env?.settled ? '  at rest' : reflex.env?.frozen ? '  listening' : reflex.mind.mood ? '  ' + reflex.mind.mood : ''}`, x = h.x - sin(h.a) * 0, y = h.y - 62;
     g.font = '19px ui-sans-serif, system-ui, sans-serif'; const wide = g.measureText(text).width + 16;
     g.fillStyle = 'rgba(27,25,21,.88)'; g.beginPath(); g.roundRect(x - wide / 2, y - 15, wide, 28, 6); g.fill();
     g.fillStyle = '#efe8d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);
