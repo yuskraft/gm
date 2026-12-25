@@ -155,14 +155,16 @@ class Body {
       if (p.air || this.held >= 0) {            // no ground: the leg gropes in the air
         const o = this.home(p, l.side, .8 + .15 * sin(this.time * 13 + l.i * .9), 13 * sin(this.time * 17 - l.i * .8 + l.side));
         const k = min(1, h * 20); l.x += (o.x - l.x) * k; l.y += (o.y - l.y) * k; l.z += (p.z - 3 - l.z) * k;
-        l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .3;
+        l.hold = 0; l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .3;
         continue;
       }
       // Front legs close around prey, or are lifted to the mouth to be cleaned.
-      const grip = this.food?.prey && l.i <= (this.food.alive > 0 ? 4 : 2), wash = this.groom?.leg === l.i && this.groom.side === l.side;
+      const grip = l.i === 1 && this.food?.prey && this.food.mark.value > .1, wash = l.i === 1 && this.groom?.leg && this.groom.side === l.side;   // only the first pair can reach that far
+      l.hold = (l.hold || 0) + ((grip || wash ? 1 : 0) - (l.hold || 0)) * min(1, h * 12);
       if (grip || wash) {
-        const o = wash ? loc(this.seg[0], 27, l.side * 4 + 4 * sin(this.time * 6)) : loc(this.seg[0], 44 - l.i * 9, l.side * (15 + (this.food.alive > 0 ? 3 * sin(this.time * 19 + l.i) : 0))), k = min(1, h * 14);
-        l.x += (o.x - l.x) * k; l.y += (o.y - l.y) * k; l.z += (p.z + 3 - l.z) * k; l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .05; continue;
+        // Holding: a foot on each side of the food, pushing it to the mouth in turn. Washing: the foot is drawn through the mouth.
+        const f = this.food, turn = sin(this.time * (f?.alive > 0 ? 17 : 4.2) + (l.side > 0 ? 2.2 : 0)), o = wash ? loc(this.seg[0], 22 + 3 * sin(this.time * 6), l.side * (2 + 2 * sin(this.time * 3))) : loc(this.seg[0], 26 + 2.5 * turn, l.side * (3 + 6 * f.left + max(0, turn))), k = min(1, h * 14);
+        l.x += (o.x - l.x) * k; l.y += (o.y - l.y) * k; l.z += (this.seg[0].z + 8 - l.z) * k; l.swing = true; l.lx = l.x; l.ly = l.y; l.phase = DUTY + .05; continue;
       }
       const home = this.home(p, l.side, 1, 0), far = hypot(l.x - home.x, l.y - home.y);
       let rate = pace;

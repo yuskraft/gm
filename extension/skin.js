@@ -264,6 +264,11 @@ class Skin {
     const p = b.seg[l.i], hip = loc(p, 0, l.side * girth(l.i) * p.w * .7); this.on(p);
     const hz = p.h + 3 + l.side * p.roll * 9, dx = l.x - hip.x, dy = l.y - hip.y, d = hypot(dx, dy), len = 41 - abs(l.i - 9) * .7, bow = sqrt(max(16, (len * len - d * d) / 4)), fx = cos(p.a) * bow, fy = sin(p.a) * bow;
     const J = [[hip.x, hip.y, hz, 2.5], [hip.x + dx * .36 + fx * .8, hip.y + dy * .36 + fy * .8, max(p.h, l.z) + 6 + bow * .18, 1.9], [hip.x + dx * .7 + fx * .62, hip.y + dy * .7 + fy * .62, (p.h + l.z) / 2 + 4, 1.3], [l.x, l.y, l.z + .3, .2]];
+    if (l.hold > .01) {                         // bent around the claws, elbow out, foot at the mouth
+      const q = b.seg[0], k = l.hold, E = loc(q, 1, l.side * 24), W = loc(q, 16, l.side * 19);
+      for (const [j, g, z] of [[1, E, 13], [2, W, 13]]) { J[j][0] += (g.x - J[j][0]) * k; J[j][1] += (g.y - J[j][1]) * k; J[j][2] += (q.h + z - J[j][2]) * k; }
+      J[3][3] += .5 * k;
+    }
     const pts = [], at = [0, .37, .7, 1];
     for (let j = 0; j < 3; j++) for (const u of j < 2 ? [0, .06, .5, .94] : [0, .06, .5, 1]) {
       const a = J[j], c = J[j + 1], r = (a[3] + (c[3] - a[3]) * u) * (u < .1 && j ? 1.06 : 1);
