@@ -150,12 +150,12 @@ class Reflex {
     return { turn, speed: d < 34 && abs(da) > 1 ? -45 : q.sure ? 24 : 34 + 34 * max(0, min(1, (d - 90) / 90)), tense: q.tight * 4 };
   }
 
-  // Cleaning: each antenna is drawn slowly through the mouth, then a few legs.
+  // Cleaning: each antenna is drawn slowly through the mouth, then the first pair of legs.
   clean(h, body) {
     const g = this.groom ||= { t: 0, part: 0, first: random() < .5 ? -1 : 1 }; g.t += h; this.doing = 'cleans itself';
-    const long = g.part < 2 ? 3.6 : 1.1; if (g.t > long) { g.t = 0; if (++g.part > 5) { this.groom = body.groom = null; this.dirty = 0; return null; } }
+    const long = g.part < 2 ? 3.6 : 1.8; if (g.t > long) { g.t = 0; if (++g.part > 3) { this.groom = body.groom = null; this.dirty = 0; return null; } }
     const side = g.part % 2 ? -g.first : g.first, k = g.t / long;
-    body.groom = g.part < 2 ? { side, k } : { side, k, leg: g.part < 4 ? 2 : 4 };
+    body.groom = g.part < 2 ? { side, k } : { side, k, leg: 1 };
     body.jaw = .16 + .14 * abs(sin(body.time * 7)); body.alert = .25; body.snap = false; this.mt = 0;
     return { turn: side * .22 * sin(k * 3.14), speed: 0 };
   }

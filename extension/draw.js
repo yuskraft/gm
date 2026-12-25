@@ -93,6 +93,7 @@ class Artist {
     const d = hypot(dx, dy), len = 41 - abs(l.i - 9) * .7, bow = sqrt(max(16, (len * len - d * d) / 4)), fx = cos(p.a), fy = sin(p.a);
     const knee = { x: hip.x + dx * .36 + fx * bow * .8, y: hip.y + dy * .36 + fy * bow * .8 };
     const ankle = { x: hip.x + dx * .7 + fx * bow * .62, y: hip.y + dy * .7 + fy * bow * .62 };
+    if (l.hold > .01) for (const [j, f, n] of [[knee, 1, 24], [ankle, 16, 19]]) { const g = loc(this.b.seg[0], f, l.side * n); j.x += (g.x - j.x) * l.hold; j.y += (g.y - j.y) * l.hold; }
     const a = this.at(hip, p.z + 3), k = this.at(knee, max(p.z, l.z) + 7), n = this.at(ankle, (p.z + l.z) / 2 + 4), f = this.at(l, l.z);
     this.taper([a, k], 5, 3.7, COLOR.legFar); this.taper([k, n], 3.9, 2.5, COLOR.leg); this.taper([n, f], 2.7, .4, COLOR.leg);
   }
@@ -131,7 +132,7 @@ class Artist {
   // The very character it picked up, turning in its claws and getting smaller.
   morsel(p, food) {
     const g = this.g;
-    if (food.draw) { const q = this.at(loc(p, 34 + sin(this.b.time * 6), 0), p.z + 6); g.save(); g.lineCap = 'round'; g.translate(q[0], q[1]); g.rotate(p.a + (food.alive || 0) * .25 * sin(this.b.time * 27)); food.draw(g); g.restore(); return; }
+    if (food.draw) { const q = this.at(loc(p, 27 + sin(this.b.time * 4.2) * 1.2, 0), p.z + 6); g.save(); g.lineCap = 'round'; g.translate(q[0], q[1]); g.rotate(p.a + (food.alive || 0) * .25 * sin(this.b.time * 27)); food.draw(g); g.restore(); return; }
     const q = this.at(loc(p, 31 + sin(this.b.time * 8) * 1.5, 0), p.z + 5), k = .5 + 1.1 * food.left;
     g.save(); g.translate(q[0], q[1]); g.rotate(p.a + PI / 2 + sin(this.b.time * 5) * .3); g.scale(k, k);
     g.font = food.font; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = this.sh || food.color;
