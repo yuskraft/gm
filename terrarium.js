@@ -457,7 +457,7 @@ function dots(list, flip, time, skip) {          // each: x, y, radius, strength
 }
 
 // ---------- the hand that brings it ----------
-// It slides in with the creature on its palm, rests on the ground, waits until the last leg has stepped off, and leaves.
+// It slides in with the creature on its palm, rests on the ground, waits until the last leg has stepped off, or until you take the creature from it, and leaves.
 const TIP = [411, 8], LANES = [246, 356, 447, 520, 616];   // the tip of the middle finger in the picture; where fingers begin and end
 const hand = { x: 0, y: 0, a: -.1, s: .5, z: 0, out: false, ready: false, at: 0, state: '', bend: [.4, .34, .38, .5], pull: [0, 0, 0, 0], side: [0, 0, 0, 0], drift: [0, 0, 0, 0], thumb: [.5, 0], load: 0 }, arm = new Image();
 let flesh = null;                               // where the picture has skin, a quarter of its size
@@ -486,11 +486,12 @@ function flex(dt, now) {
 }
 function tickle(x, y) { const [u, v] = within(x, y); for (let i = 0; i < 4; i++) if (v < 395 && u > LANES[i] && u < LANES[i + 1] && Math.random() < .22) { hand.pull[i] += .35 + Math.random() * .8; hand.drift[i] += Math.random() * .8 - .4; } if (v > 520 && Math.random() < .01) hand.thumb[1] += 1; }
 function bring(live) {
-  const { body, reflex, terrain } = live, update = terrain.update, near = terrain.near;
+  const { body, reflex, terrain } = live, update = terrain.update, near = terrain.near; let lifted = false, gone = false;   // you hold it, or it is in the air; it is no longer the hand's
   hand.out = true; hand.state = 'coming'; hand.at = 0; place(1, 0);
   const [hx, hy] = onto(414, 330), n = new C.Body(terrain, hx / SCALE, hy / SCALE, hand.a - PI / 2); Object.assign(body, n);
   reflex.fright = 0; reflex.energy = 1; terrain.near = () => [];                              // on a hand there are no stones to feel
-  reflex.step = () => {
+  reflex.step = (...now) => {
+    if (body.held >= 0) return C.Reflex.prototype.step.apply(reflex, now);                     // between your fingers it struggles as ever
     const h = body.seg[0]; if (hand.state !== 'walking') return { turn: 0, speed: 0 };
     const [, v] = within(h.x * SCALE, h.y * SCALE), [x, y] = onto(TIP[0], v - 150), free = v < 0;
     const want = free ? -.55 : atan2(y / SCALE - h.y, x / SCALE - h.x);
@@ -498,16 +499,23 @@ function bring(live) {
   };
   const ACROSS = new Set(['x', 'ox', 'lx', 'ox0']), DOWN = new Set(['y', 'oy', 'ly', 'oy0']);
   const carry = (dx, dy) => { dx /= SCALE; dy /= SCALE; for (const p of [...body.seg, ...body.legs, ...body.antennae.flatMap(w => w.pts), ...body.prongs.flatMap(w => w.pts)]) for (const k in p) if (typeof p[k] === 'number') { if (ACROSS.has(k)) p[k] += dx; else if (DOWN.has(k)) p[k] += dy; } };
-  const free = () => { delete reflex.step; terrain.near = near; for (const p of body.seg) p.rel.clear(); };
+  const free = () => { gone = true; delete reflex.step; terrain.near = near; for (const p of body.seg) p.rel.clear(); };
   // Run before each step of the creature, so that hand and passenger move as one.
   terrain.update = now => {
     hand.at ||= now; const t = (now - hand.at) / 1000, x = hand.x, y = hand.y;
+    // Taken off the palm: carried or thrown clear of the hand it is free. Put back, it walks on.
+    if (body.held >= 0 && !gone) lifted = true;
+    if (lifted && !gone) {
+      const on = body.seg.filter(onHand).length;
+      if (!on || !body.airborne && on < N / 2) free(); else if (!body.airborne) { lifted = false; if (hand.state === 'walking') hand.at = now; }
+    }
     if (hand.state === 'coming') {
-      const k = clamp(t / 2.4); place(pow(1 - k, 3), now); carry(hand.x - x, hand.y - y);
-      if (t > 3.1) { hand.state = 'walking'; hand.at = now; }
+      const k = clamp(t / 2.4); place(pow(1 - k, 3), now); if (!lifted) carry(hand.x - x, hand.y - y);
+      if (t > (gone ? 2.4 : 3.1)) { hand.state = 'walking'; hand.at = now; }
     } else if (hand.state === 'walking') {
       place(0, now);
-      if (body.seg.every(p => !onHand(p)) && within(body.seg[N - 1].x * SCALE, body.seg[N - 1].y * SCALE)[1] < -80 || t > 14) { free(); hand.state = 'leaving'; hand.at = now; }
+      if (gone) { hand.state = 'leaving'; hand.at = now; }
+      else if (!lifted && (body.seg.every(p => !onHand(p)) && within(body.seg[N - 1].x * SCALE, body.seg[N - 1].y * SCALE)[1] < -80 || t > 14)) { free(); hand.state = 'leaving'; hand.at = now; }
     } else {
       const k = clamp((t - .35) / 1.7); place(k * k * (2 - k), now);
       if (k >= 1) { hand.out = false; hand.state = 'gone'; terrain.update = update; }
